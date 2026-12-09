@@ -83,6 +83,7 @@ export const api = {
     get:    (projectId, issueId)         => request(`/api/projects/${projectId}/issues/${issueId}`),
     events: (projectId, issueId, limit = 20) => request(`/api/projects/${projectId}/issues/${issueId}/events?limit=${limit}`),
     update: (projectId, issueId, data)   => request(`/api/projects/${projectId}/issues/${issueId}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    relatedLogs: (projectId, issueId)    => request(`/api/projects/${projectId}/issues/${issueId}/related-logs`),
   },
 
   // ── Logs ────────────────────────────────────────────────────────

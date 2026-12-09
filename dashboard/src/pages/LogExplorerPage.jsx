@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { Search, Filter, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 
@@ -79,6 +79,9 @@ export default function LogExplorerPage() {
   const [q, setQ]            = useState('');
   const [cursor, setCursor]  = useState(null);
   const [hasMore, setHasMore]= useState(false);
+  // ?traceId=… (from an issue's "Related backend logs"): show one request's logs
+  const [searchParams, setSearchParams] = useSearchParams();
+  const traceId = searchParams.get('traceId') || '';
   const inputTimer           = useRef(null);
 
   const fetchLogs = useCallback(async (append = false) => {
@@ -90,6 +93,7 @@ export default function LogExplorerPage() {
         range,
         level:  level || undefined,
         q:      q.trim() || undefined,
+        traceId: traceId || undefined,
         cursor: append ? cursor : undefined,
         limit:  50,
       });
@@ -102,14 +106,14 @@ export default function LogExplorerPage() {
     } finally {
       setLoading(false);
     }
-  }, [project, range, level, q, cursor]);
+  }, [project, range, level, q, cursor, traceId]);
 
   // Reset + fetch on filter change
   useEffect(() => {
     setCursor(null);
     setLogs([]);
     fetchLogs(false);
-  }, [project, range, level]);
+  }, [project, range, level, traceId]);
 
   // Debounce search query
   useEffect(() => {
@@ -135,6 +139,13 @@ export default function LogExplorerPage() {
       {/* Filter bar */}
       <div className="px-6 py-4 border-b border-ink/15 bg-cream-50 flex flex-wrap gap-3 items-center shadow-2xs">
         <h1 className="font-serif text-[30px] leading-none text-ink mr-2">Log Explorer</h1>
+
+        {traceId && (
+          <button type="button" onClick={() => setSearchParams({})} title="Clear trace filter"
+            className="text-[11px] font-mono px-2 py-1 rounded-md bg-teal-300/60 border border-teal-300 text-teal-700 cursor-pointer">
+            trace {traceId.slice(0, 12)}… ✕
+          </button>
+        )}
 
         {/* Search */}
         <div className="relative flex-1 min-w-48 max-w-sm">

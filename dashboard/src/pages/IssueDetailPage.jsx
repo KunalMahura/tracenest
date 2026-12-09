@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, EyeOff, RotateCcw, MousePointerClick, Navigation, Globe, Terminal } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, EyeOff, RotateCcw, MousePointerClick, Navigation, Globe, Terminal, Link2 } from 'lucide-react';
 import { api } from '../api';
 import { timeAgo } from '../lib/time';
 import { LevelDot } from './IssuesPage';
@@ -56,6 +56,35 @@ function Breadcrumbs({ crumbs }) {
   );
 }
 
+/**
+ * Phase 4: backend logs that share a W3C trace id with this issue's events,
+ * i.e. what the SERVER was doing during the request that failed in the browser.
+ */
+function RelatedLogs({ data }) {
+  if (!data) return <p className="text-xs text-ink-500 px-3 py-3">Loading…</p>;
+  if (!data.traceIds.length) {
+    return (
+      <p className="text-xs text-ink-500 px-3 py-3">
+        No trace ids on these events. Set <code className="font-mono">tracePropagationTargets</code> in the browser SDK and add
+        the TraceNest middleware on your backend to link frontend errors to backend logs.
+      </p>
+    );
+  }
+  if (!data.logs.length) return <p className="text-xs text-ink-500 px-3 py-3">No backend logs found for {data.traceIds.length} trace id(s) yet.</p>;
+  return (
+    <div className="divide-y divide-ink/10">
+      {data.logs.map((l) => (
+        <div key={l._id} className="px-3 py-1.5 grid grid-cols-[70px_50px_1fr_auto] gap-2 items-center text-[11px]">
+          <span className="text-ink-500">{new Date(l.timestamp).toLocaleTimeString()}</span>
+          <span className={l.level === 'error' ? 'badge-error' : l.level === 'warn' ? 'badge-warn' : 'badge-info'}>{l.level}</span>
+          <span className="font-mono truncate text-ink" title={l.message}>{l.message}{l.durationMs != null ? ` · ${l.durationMs} ms` : ''}</span>
+          <Link to={`/logs?traceId=${l.traceId}`} className="text-teal-700 font-semibold hover:underline inline-flex items-center gap-1"><Link2 size={11} />trace</Link>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function KV({ obj }) {
   const entries = Object.entries(obj || {}).filter(([, v]) => v !== undefined && v !== null && v !== '');
   if (!entries.length) return <p className="text-xs text-ink-500">—</p>;
@@ -78,6 +107,7 @@ export default function IssueDetailPage() {
   const [event, setEvent] = useState(null);
   const [events, setEvents] = useState([]);
   const [showAll, setShowAll] = useState(false);
+  const [related, setRelated] = useState(null);
   const [err, setErr] = useState('');
 
   const load = useCallback(async () => {
@@ -85,6 +115,7 @@ export default function IssueDetailPage() {
     try {
       const [d, e] = await Promise.all([api.issues.get(project._id, issueId), api.issues.events(project._id, issueId, 20)]);
       setIssue(d.issue); setEvent(d.latestEvent); setEvents(e.events);
+      api.issues.relatedLogs(project._id, issueId).then(setRelated).catch(() => setRelated({ traceIds: [], logs: [] }));
     } catch (e) { setErr(e.message); }
   }, [project, issueId]);
 
@@ -155,6 +186,14 @@ export default function IssueDetailPage() {
             {shownFrames.length ? shownFrames.map((f, i) => <Frame key={i} f={f} />) : (
               <pre className="px-3 py-3 text-[11px] font-mono whitespace-pre-wrap text-ink-700">{(event && event.stack) || 'No stack trace for this event.'}</pre>
             )}
+          </section>
+
+          <section className="card !p-0">
+            <header className="px-3 py-2 border-b border-ink/10 flex items-center justify-between">
+              <h2 className="text-xs font-bold text-ink uppercase tracking-wide">Related backend logs (same trace)</h2>
+              {related && related.traceIds.length > 0 && <span className="text-[10px] text-ink-500">{related.traceIds.length} trace id(s)</span>}
+            </header>
+            <RelatedLogs data={related} />
           </section>
 
           <section className="card !p-0">

@@ -310,3 +310,12 @@ const ok = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(req.headers
 ```
 
 The webhook body still contains `alert` and `rule` as in 1.x, without the secret. It adds `kind`, `project`, `issue` and `release`.
+
+
+---
+
+## Trace correlation
+
+- Logs accept `traceId`, a 32-hex W3C trace id, either at the top level or in `meta.traceId`. SDK 1.2 sets it automatically from the incoming `traceparent` header.
+- `GET /api/logs?projectId=&traceId=<32 hex>` returns every log of one request. The time range is ignored for this filter.
+- `GET /api/projects/:projectId/issues/:issueId/related-logs` returns `{ traceIds, logs }`. These are the backend logs whose trace id matches one of the issue's last 10 events, either from the event's own `trace_id` or from its network breadcrumbs.
