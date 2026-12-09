@@ -19,6 +19,7 @@
 
 const { ErrorClient, VERSION } = require('./core/client');
 const { scrubString } = require('./core/scrub');
+const { newTraceparent, shouldPropagate } = require('./core/trace');
 
 const g = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : {});
 
@@ -124,20 +125,28 @@ function describeElement(el) {
  * Shared handling for a finished network call (fetch or XHR):
  * always a breadcrumb; an event when it failed.
  */
-function onRequestDone(kind, method, url, status, startedAt, failure) {
+function onRequestDone(kind, method, url, status, startedAt, failure, traceId) {
   safe(() => {
     if (!client) return;
     const durationMs = Date.now() - startedAt;
     const u = shortUrl(url);
-    crumb({ category: kind, level: failure || status >= 400 ? 'error' : 'info', data: { method, url: u, status, durationMs } });
+    const data = { method, url: u, status, durationMs };
+    if (traceId) data.traceId = traceId; // lets the issue page find this call's backend logs
+    crumb({ category: kind, level: failure || status >= 400 ? 'error' : 'info', data });
     if (client.options.captureFailedRequests === false) return;
-    const extra = { method, url: u, status, durationMs };
+    const ctx = { level: 'error', mechanism: kind, extra: data, trace_id: traceId };
     if (failure) {
-      client.captureMessage(failure + ': ' + method + ' ' + u, { level: 'error', mechanism: kind, extra });
+      client.captureMessage(failure + ': ' + method + ' ' + u, ctx);
     } else if (status >= 400) {
-      client.captureMessage('HTTP ' + status + ': ' + method + ' ' + u, { level: 'error', mechanism: kind, extra });
+      client.captureMessage('HTTP ' + status + ': ' + method + ' ' + u, ctx);
     }
   });
+}
+
+/** traceparent for this URL, if it matches tracePropagationTargets (else null). */
+function traceFor(url) {
+  if (!client || !shouldPropagate(url, client.options.tracePropagationTargets, g.location && g.location.href)) return null;
+  return newTraceparent();
 }
 
 // ── Integrations ───────────────────────────────────────────────────
@@ -190,12 +199,24 @@ function installFetch() {
     });
     if (isOwnRequest(url)) return nativeFetch(input, init);
 
+    // Phase 4: add a W3C traceparent header for the app's own backend.
+    let trace = null;
+    safe(() => {
+      trace = traceFor(url);
+      if (!trace || typeof Headers === 'undefined') { trace = null; return; }
+      const headers = new Headers((init && init.headers) || (input && typeof input === 'object' && input.headers) || undefined);
+      if (headers.has('traceparent')) { trace = null; return; } // the app set its own
+      headers.set('traceparent', trace.header);
+      init = Object.assign({}, init, { headers });
+    });
+    const traceId = trace ? trace.traceId : undefined;
+
     const startedAt = Date.now();
     return nativeFetch(input, init).then(
-      (res) => { onRequestDone('fetch', method, url, res.status, startedAt); return res; },
+      (res) => { onRequestDone('fetch', method, url, res.status, startedAt, null, traceId); return res; },
       (err) => {
         const failure = err && err.name === 'AbortError' ? 'Request aborted or timed out' : 'Network error';
-        onRequestDone('fetch', method, url, 0, startedAt, failure);
+        onRequestDone('fetch', method, url, 0, startedAt, failure, traceId);
         throw err; // the app's own .catch() still runs
       }
     );
@@ -219,12 +240,16 @@ function installXHR() {
     safe(() => {
       const info = this.__tnInfo;
       if (!info || this.__tnSkip || isOwnRequest(info.url)) return;
+      const trace = traceFor(info.url);
+      if (trace) {
+        try { this.setRequestHeader('traceparent', trace.header); info.traceId = trace.traceId; } catch (_) { /* header not allowed: skip */ }
+      }
       const startedAt = Date.now();
       let failure = null;
       this.addEventListener('timeout', () => { failure = 'Request timed out'; });
       this.addEventListener('error',   () => { failure = 'Network error'; });
       this.addEventListener('abort',   () => { failure = 'Request aborted'; });
-      this.addEventListener('loadend', () => onRequestDone('xhr', info.method, info.url, this.status, startedAt, failure));
+      this.addEventListener('loadend', () => onRequestDone('xhr', info.method, info.url, this.status, startedAt, failure, info.traceId));
     });
     return send.apply(this, arguments);
   };

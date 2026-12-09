@@ -16,6 +16,7 @@ const https  = require('https');
 const os     = require('os');
 const crypto = require('crypto');
 const { ErrorClient, VERSION } = require('./core/client');
+const { traceFromHeaders, runWithTrace, currentTrace } = require('./node-context');
 
 let client = null;
 let installed = false;
@@ -58,6 +59,12 @@ const platform = {
   },
 
   debug(msg) { process.stderr.write('[TraceNest] ' + msg + '\n'); },
+
+  // Errors captured while handling a request carry that request's trace id.
+  currentTraceId() {
+    const t = currentTrace();
+    return t ? t.traceId : undefined;
+  },
 };
 
 /**
@@ -85,6 +92,21 @@ function installProcessHandlers() {
   process.on('unhandledRejection', (reason) => fatal(reason, 'unhandledRejection', 'unhandledRejection'));
   // Best-effort delivery of anything still queued when the event loop empties.
   process.once('beforeExit', () => { if (client) client.flush(); });
+}
+
+/**
+ * Express/Connect middleware (register FIRST, before your routes).
+ * Reads the incoming W3C `traceparent` header (sent by the browser SDK when the
+ * URL matches tracePropagationTargets) or starts a new trace, and makes it the
+ * current trace for everything this request does (AsyncLocalStorage).
+ * Also available as req.tracenest.traceId.
+ */
+function requestHandler() {
+  return function tracenestRequestHandler(req, _res, next) {
+    let ctx;
+    try { ctx = traceFromHeaders(req.headers); req.tracenest = ctx; } catch (_) { return next(); }
+    runWithTrace(ctx, next);
+  };
 }
 
 /**
@@ -121,6 +143,9 @@ function init(options) {
 module.exports = {
   init,
   expressErrorHandler,
+  requestHandler,
+  /** { traceId, spanId } of the request being handled, or undefined. */
+  getTraceContext: () => currentTrace(),
   captureException: (err, ctx) => (client ? client.captureException(err, ctx) : undefined),
   captureMessage:   (msg, lvl) => (client ? client.captureMessage(msg, lvl) : undefined),
   setUser:          (user) => { if (client) client.setUser(user); },

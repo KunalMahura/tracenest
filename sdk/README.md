@@ -175,6 +175,30 @@ const TraceNest = require('@tracenest/sdk');
 TraceNest.init({ apiKey: process.env.TRACENEST_API_KEY, dsn: process.env.TRACENEST_DSN });
 ```
 
+### Link frontend errors to backend logs (trace correlation)
+
+When the browser calls your own API, the SDK can add a W3C `traceparent` header. The Node SDK on your server reads it, and every log and error of that request gets the same trace id. On the issue page, TraceNest then shows the backend logs of the exact request that failed.
+
+```js
+// Browser: only these URLs get the header (opt-in)
+TraceNest.init({ dsn, tracePropagationTargets: ['https://api.shop.com', /^\/api\//] });
+```
+
+```js
+// Server (Express): first middleware
+const TraceNest = require('@tracenest/sdk');
+app.use(TraceNest.tracenest({ apiKey: process.env.TRACENEST_API_KEY }));   // request logs carry traceId
+app.use(require('@tracenest/sdk/node').requestHandler());               // errors carry trace_id (if you use the dsn too)
+```
+
+If your API is on another origin, allow the header in CORS. Otherwise the browser's preflight request blocks the call:
+
+```js
+app.use(cors({ origin: 'https://shop.com', allowedHeaders: ['Content-Type', 'Authorization', 'traceparent'] }));
+```
+
+The header goes **only** to URLs that match `tracePropagationTargets`. A string matches when the URL contains it; a RegExp is tested against the full URL. With no targets set, no header is added.
+
 ### Manual capture
 
 ```js

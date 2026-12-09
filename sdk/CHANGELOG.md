@@ -11,6 +11,11 @@
   - Batching, exponential-backoff retry, `Retry-After` support, bounded queue.
 - `init()` on the main entry accepts `dsn` in addition to (or instead of) `apiKey`.
 
+- **Trace correlation (W3C Trace Context):**
+  - Browser: `tracePropagationTargets` adds a `traceparent` header to matching fetch/XHR calls. Failed calls and network breadcrumbs carry the `trace_id`.
+  - Node: `requestHandler()` continues the incoming trace using AsyncLocalStorage, and errors carry its `trace_id`.
+  - The 1.x `tracenest()` middleware and `wrap()` now stamp `traceId` on request logs and on any log written while handling the request. No code changes are needed.
+
 ### Deprecated (still works; removal planned for 2.0)
 - `flushEvery`: use `flushInterval`.
 - `client.errorHandler()` for error tracking: use `expressErrorHandler()`. It creates grouped Issues instead of an error-level log line.

@@ -103,6 +103,8 @@ class ErrorClient {
         extra:       input.extra ? scrub(input.extra) : undefined,
         breadcrumbs: scrub(this.breadcrumbs.snapshot()),
         fingerprint: Array.isArray(input.fingerprint) ? input.fingerprint.map(String) : undefined,
+        // W3C trace id: from the failed request itself, or (Node) the request being handled
+        trace_id:    input.trace_id || (this.platform.currentTraceId ? this.platform.currentTraceId() : undefined),
         sdk:         { name: 'tracenest.' + this.platform.name, version: VERSION },
       };
 

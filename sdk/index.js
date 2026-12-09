@@ -38,6 +38,7 @@
 
 const http  = require('http');
 const https = require('https');
+const { traceFromHeaders, runWithTrace, currentTrace } = require('./src/node-context');
 
 const SDK_VERSION = '1.2.0';
 const LEVELS      = new Set(['debug', 'info', 'warn', 'error']);
@@ -143,6 +144,10 @@ class TraceNestClient {
       if (event.durationMs != null)     entry.durationMs = Number(event.durationMs);
       if (event.stack)                  entry.stack      = String(event.stack);
 
+      // Trace correlation (1.2+): explicit traceId, else the current request's trace
+      const trace = event.traceId || (currentTrace() && currentTrace().traceId);
+      if (trace) entry.traceId = trace;
+
       const meta = { ...(event.meta || {}) };
       if (this._service && meta.service === undefined)         meta.service = this._service;
       if (this._environment && meta.environment === undefined) meta.environment = this._environment;
@@ -188,8 +193,9 @@ class TraceNestClient {
    * finishes. Works with node:http, Express, Connect, Koa (ctx.req/ctx.res),
    * Fastify (request.raw/reply.raw) — anything built on Node's http module.
    */
-  trackRequest(req, res) {
+  trackRequest(req, res, traceCtx) {
     if (!this._enabled || !req || !res) return;
+    const traceId = (traceCtx && traceCtx.traceId) || (req.tracenest && req.tracenest.traceId);
     const path = pathOf(req.originalUrl || req.url);
     if (this._ignorePaths.includes(path)) return;
 
@@ -214,6 +220,7 @@ class TraceNestClient {
         statusCode,
         durationMs: Math.round(durationMs * 100) / 100,
         meta,
+        traceId,
       });
     };
 
@@ -228,9 +235,13 @@ class TraceNestClient {
   wrap(handler) {
     const client = this;
     return function tracenestWrapped(req, res) {
-      client.trackRequest(req, res);
+      const ctx = traceFromHeaders(req.headers);
+      req.tracenest = ctx;
+      client.trackRequest(req, res, ctx);
+      const self = this;
+      const args = arguments;
       try {
-        const out = handler.apply(this, arguments);
+        const out = runWithTrace(ctx, () => handler.apply(self, args));
         if (out && typeof out.catch === 'function') {
           out.catch((err) => { client.captureException(err, { endpoint: pathOf(req.url) }); throw err; });
         }
@@ -246,8 +257,11 @@ class TraceNestClient {
   middleware() {
     const client = this;
     return function tracenestMiddleware(req, res, next) {
-      client.trackRequest(req, res);
-      next();
+      // 1.2+: continue the browser's trace (W3C traceparent) for everything this request logs
+      let ctx;
+      try { ctx = traceFromHeaders(req.headers); req.tracenest = ctx; } catch (_) { ctx = null; }
+      client.trackRequest(req, res, ctx);
+      if (ctx) runWithTrace(ctx, next); else next();
     };
   }
 
@@ -484,6 +498,8 @@ module.exports = {
   captureMessage:   (msg, level)  => (errorsEnabled ? errorsSdk().captureMessage(msg, level) : undefined),
   setUser:          (user)        => { if (errorsEnabled) errorsSdk().setUser(user); },
   expressErrorHandler: ()         => errorsSdk().expressErrorHandler(),
+  requestHandler:   ()            => errorsSdk().requestHandler(),
+  getTraceContext:  ()            => currentTrace(),
 
   flush:            ()            => Promise.all([
     defaultClient ? defaultClient.flush() : null,
