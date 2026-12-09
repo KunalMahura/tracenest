@@ -8,15 +8,12 @@
  * independent testing and reuse in Phase 2 APIs.
  */
 
-const http  = require('http');
-const https = require('https');
-const { Buffer } = require('buffer');
-
 const AlertRule = require('../models/AlertRule');
 const Alert     = require('../models/Alert');
 const Log       = require('../models/Log');
 const { appEvents, EVENTS } = require('../utils/events');
 const logger = require('../utils/logger');
+const { deliverAlert } = require('./notifier.service');
 
 /**
  * Evaluates all enabled alert rules for a given project.
@@ -25,7 +22,9 @@ const logger = require('../utils/logger');
  * @param {string} projectId
  */
 async function evaluateRules(projectId) {
-  const rules = await AlertRule.find({ projectId, enabled: true }).lean();
+  // Only metric rules here; issue rules (new_issue, regression, ...) are
+  // evaluated per event in issueAlert.service.js.
+  const rules = await AlertRule.find({ projectId, enabled: true, conditionType: { $in: AlertRule.METRIC_TYPES } }).lean();
   if (rules.length === 0) return;
 
   // Evaluate all rules in parallel — failures in one don't block others
@@ -117,54 +116,11 @@ async function evaluateSingleRule(projectId, rule) {
   // Notify via EventEmitter (SSE handler in Phase 2 will listen)
   appEvents.emit(EVENTS.ALERT_TRIGGERED, { alert, rule });
 
-  // Optionally call the rule's webhook URL
-  if (rule.webhookUrl) {
-    callWebhook(rule.webhookUrl, { alert, rule }).catch((err) =>
-      logger.error(`Webhook failed for rule ${rule.name}:`, err.message)
-    );
-  }
-}
-
-/**
- * POSTs an alert payload to a webhook URL.
- * Uses Node's built-in http/https module — no external dependency.
- * Times out after 5 seconds.
- *
- * @param {string} url       — HTTP or HTTPS URL
- * @param {object} payload   — JSON-serializable object
- */
-function callWebhook(url, payload) {
-  return new Promise((resolve, reject) => {
-    const body   = JSON.stringify(payload);
-    const parsed = new URL(url);
-    const mod    = parsed.protocol === 'https:' ? https : http;
-
-    const req = mod.request(
-      {
-        hostname: parsed.hostname,
-        port:     parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
-        path:     parsed.pathname + parsed.search,
-        method:   'POST',
-        headers: {
-          'Content-Type':   'application/json',
-          'Content-Length': Buffer.byteLength(body),
-          'User-Agent':     'TraceNest-Alerter/1.0',
-        },
-      },
-      (res) => {
-        res.resume(); // Drain and discard the response body
-        resolve(res.statusCode);
-      }
-    );
-
-    req.setTimeout(5000, () => {
-      req.destroy(new Error('Webhook request timed out after 5s'));
-    });
-
-    req.on('error', reject);
-    req.write(body);
-    req.end();
-  });
+  // Email the owner + Slack + signed webhook (SSRF-safe, retried, logged).
+  // Phase 1 sent only an unsigned webhook with no SSRF protection.
+  deliverAlert({ alert: alert.toObject(), rule }).catch((err) =>
+    logger.error(`Alert delivery failed for rule ${rule.name}:`, err.message)
+  );
 }
 
 module.exports = { evaluateRules };

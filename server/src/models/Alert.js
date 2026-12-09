@@ -32,6 +32,11 @@ const alertSchema = new mongoose.Schema(
     // Threshold that was exceeded
     threshold: { type: Number },
 
+    // Phase 3: issue alerts
+    kind:    { type: String },  // conditionType that fired, e.g. "regression"
+    issueId: { type: mongoose.Schema.Types.ObjectId, ref: 'Issue' },
+    release: { type: String },
+
     // Whether this alert has been manually resolved
     resolved:   { type: Boolean, default: false },
     resolvedAt: { type: Date },

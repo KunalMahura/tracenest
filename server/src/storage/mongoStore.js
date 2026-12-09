@@ -5,6 +5,10 @@ const Project   = require('../models/Project');
 const Issue     = require('../models/Issue');
 const Event     = require('../models/Event');
 const SourceMap = require('../models/SourceMap');
+const User      = require('../models/User');
+const AlertRule = require('../models/AlertRule');
+const Alert     = require('../models/Alert');
+const AlertDelivery = require('../models/AlertDelivery');
 const { getRedis } = require('../config/redis');
 const { escapeRegex } = require('./index');
 
@@ -156,6 +160,35 @@ function createMongoStore() {
 
     async listSourceMaps(projectId, release) {
       return SourceMap.find({ projectId, release }).select('-gz').sort({ file: 1 }).lean();
+    },
+
+    // ── Alerting (Phase 3) ──────────────────────────────────────────
+    async listAlertRules(projectId) {
+      return AlertRule.find({ projectId, enabled: true }).lean();
+    },
+
+    /** The person who gets alerts by default: the project's owner. */
+    async getProjectOwner(projectId) {
+      const p = await Project.findById(projectId).select('userId name').lean();
+      if (!p) return null;
+      const u = await User.findById(p.userId).select('email name').lean();
+      return u ? { email: u.email, name: u.name, projectName: p.name } : null;
+    },
+
+    async createAlert(doc) {
+      return (await Alert.create(doc)).toObject();
+    },
+
+    async recordDelivery(doc) {
+      return AlertDelivery.create(doc);
+    },
+
+    async listDeliveries(projectId, { limit = 50 } = {}) {
+      return AlertDelivery.find({ projectId }).sort({ createdAt: -1 }).limit(limit).lean();
+    },
+
+    async markIssueAlerted(issueId) {
+      if (isId(issueId)) await Issue.updateOne({ _id: issueId }, { $set: { lastAlertAt: new Date() } });
     },
   };
 }

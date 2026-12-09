@@ -18,6 +18,9 @@ function createMemoryStore() {
   const events = [];
   const sourceMaps = new Map(); // `${projectId}|${release}|${file}` → doc
   const issueUsers = new Map(); // issueId → Set(userHash)
+  const rules = [];
+  const alerts = [];
+  const deliveries = [];
 
   const byFingerprint = (projectId, fp) =>
     [...issues.values()].find((i) => String(i.projectId) === String(projectId) && i.fingerprint === fp);
@@ -29,7 +32,12 @@ function createMemoryStore() {
       projects.set(String(project._id), project);
       return project;
     },
-    _all: { projects, issues, events, sourceMaps },
+    _addRule(r) {
+      const rule = { _id: newId(), enabled: true, emailEnabled: true, emailTo: [], cooldownMinutes: 30, environment: '', webhookSecret: 'test-secret', ...r };
+      rules.push(rule);
+      return rule;
+    },
+    _all: { projects, issues, events, sourceMaps, rules, alerts, deliveries },
 
     // ── interface ─────────────────────────────────────────────────
     async getProjectForIngest(projectId, publicKey) {
@@ -135,6 +143,31 @@ function createMemoryStore() {
         if (d) return d;
       }
       return null;
+    },
+
+    async listAlertRules(projectId) {
+      return rules.filter((r) => String(r.projectId) === String(projectId) && r.enabled);
+    },
+    async getProjectOwner(projectId) {
+      const p = projects.get(String(projectId));
+      return p ? { email: p.ownerEmail || 'owner@test-tracenest.com', name: 'Owner', projectName: p.name } : null;
+    },
+    async createAlert(doc) {
+      const a = { _id: newId(), resolved: false, createdAt: new Date(), ...doc };
+      alerts.push(a);
+      return a;
+    },
+    async recordDelivery(doc) {
+      const d = { _id: newId(), createdAt: new Date(), ...doc };
+      deliveries.push(d);
+      return d;
+    },
+    async listDeliveries(projectId) {
+      return deliveries.filter((d) => String(d.projectId) === String(projectId)).reverse();
+    },
+    async markIssueAlerted(issueId) {
+      const i = issues.get(String(issueId));
+      if (i) i.lastAlertAt = new Date();
     },
 
     async listSourceMaps(projectId, release) {

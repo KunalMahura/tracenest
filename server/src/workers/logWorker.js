@@ -31,6 +31,7 @@ const Monitor                   = require('../models/Monitor');
 const { runMonitorCheck }       = require('../services/monitor.service');
 const { getEventQueue }         = require('../queues/eventQueue');
 const { processEventJob }       = require('../services/eventProcessor');
+const { registerIssueAlertListener } = require('../services/issueAlert.service');
 
 const { WORKER_BATCH_SIZE, WORKER_CONCURRENCY } = env;
 
@@ -180,6 +181,7 @@ async function startWorker() {
   const eventQueue = getEventQueue();
   if (eventQueue.kind === 'bullmq') {
     eventQueue.process(processEventJob, { concurrency: WORKER_CONCURRENCY });
+    registerIssueAlertListener(); // new issue / spike / regression / bad release alerts
     logger.info(`Event worker ready (queue="event-processing", concurrency=${WORKER_CONCURRENCY})`);
   } else {
     logger.warn('EVENT_QUEUE=memory: error events are processed inside the API process, not this worker');

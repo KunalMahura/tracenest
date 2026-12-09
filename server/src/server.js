@@ -41,6 +41,7 @@ async function start() {
     // process them here (handy for a one-process demo; use bullmq in production).
     if (getEventQueue().kind === 'memory') {
       getEventQueue().process(processEventJob, { concurrency: 2 });
+      require('./services/issueAlert.service').registerIssueAlertListener();
       logger.warn('EVENT_QUEUE=memory — error events are processed in the API process');
     }
 
