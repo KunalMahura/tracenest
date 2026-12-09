@@ -113,7 +113,94 @@ process.on('SIGTERM', async () => {
 });
 ```
 
-## Options
+## Error monitoring (1.2.0+)
+
+Errors are captured automatically and grouped into **Issues** on the dashboard. Each project has a **DSN** (Projects → Settings), for example:
+
+```
+https://<publicKey>@your-tracenest-api.example.com/<projectId>
+```
+
+The public key in the DSN can only *send* events to that one project, so it's safe to include in browser code. Keep the secret `tn_…` API key on your servers.
+
+### Browser
+
+```bash
+npm install @tracenest/sdk
+```
+
+```js
+import * as TraceNest from '@tracenest/sdk/browser';
+
+TraceNest.init({
+  dsn: 'https://<publicKey>@api.example.com/<projectId>',
+  release: '1.4.0',            // your app version or git SHA
+  environment: 'production',
+  sampleRate: 1.0,             // 0..1
+  beforeSend(event) {          // edit or drop (return null) any event
+    return event;
+  },
+});
+
+TraceNest.setUser({ id: currentUser.id });   // the id is hashed before it's sent
+```
+
+Or with a script tag (exposes `window.TraceNest`):
+
+```html
+<script src="https://unpkg.com/@tracenest/sdk@1.2.0/dist/tracenest.min.js"></script>
+<script>TraceNest.init({ dsn: '…', release: '1.4.0' });</script>
+```
+
+**Captured automatically:** uncaught errors, unhandled promise rejections, `console.error`, and `fetch`/`XMLHttpRequest` failures (status ≥ 400, network errors and timeouts).
+**Breadcrumbs:** the last 20 clicks, page navigations and network calls are attached to every event.
+**Size:** about 5 KB gzipped.
+
+### Node.js
+
+```js
+const TraceNest = require('@tracenest/sdk/node');
+TraceNest.init({ dsn: process.env.TRACENEST_DSN, release: process.env.GIT_SHA, environment: 'production' });
+
+// ...your routes...
+app.use(TraceNest.expressErrorHandler());   // after your routes; it calls next(err)
+```
+
+**Captured automatically:** `uncaughtException` and `unhandledRejection`. If the SDK is the only listener for these events, it keeps Node's default behaviour: it sends the event (waiting at most 2 s), prints the error and exits with code 1. If your app has its own handler, the SDK only reports the error and your handler decides what happens next.
+
+You can also use the main entry point with both products at once:
+
+```js
+const TraceNest = require('@tracenest/sdk');
+TraceNest.init({ apiKey: process.env.TRACENEST_API_KEY, dsn: process.env.TRACENEST_DSN });
+```
+
+### Manual capture
+
+```js
+TraceNest.captureException(err, { tags: { feature: 'checkout' }, extra: { orderId } });
+TraceNest.captureMessage('Payment provider slow', 'warning');
+TraceNest.captureException(err, { fingerprint: ['payment-timeout'] }); // custom grouping
+```
+
+### Privacy (PII scrubbing)
+
+Every event is scrubbed **before it leaves the app**:
+
+- Email addresses become `[email]`.
+- Bearer/Basic tokens, JWTs and `tn_…` keys become `[Filtered]`.
+- Values of keys like `password`, `token`, `secret`, `apiKey`, `authorization`, `cookie` and `session` are removed, including in headers.
+- Secret query parameters (`?token=`, `?code=`, `?access_token=`, `?signature=` …) are removed from URLs.
+- User ids are sent only as a salted SHA-256 hash. Emails, usernames and IP addresses from `setUser` are never sent.
+
+### Reliability
+
+- Events are batched and retried with exponential backoff (1 s, 2 s, 4 s … up to 60 s). The SDK honours `Retry-After`.
+- The queue is capped at 100 events, so an outage can't grow your app's memory without limit.
+- Anything still queued when a tab closes is sent with `navigator.sendBeacon`.
+- The SDK never throws into your app, and its own requests are never captured.
+
+## Options (logs client)
 
 | Option          | Default                                  | Description |
 |-----------------|------------------------------------------|-------------|

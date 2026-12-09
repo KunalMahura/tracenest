@@ -2,10 +2,14 @@
 /// <reference types="node" />
 
 import type { IncomingMessage, ServerResponse } from 'http';
+import type { NodeErrorOptions } from './node';
+import type { ErrorClient, Level, User } from './errors';
+export type { TraceNestEvent, ErrorOptions, ErrorClient, CaptureContext, User, Breadcrumb } from './errors';
+export type { NodeErrorOptions } from './node';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
-export interface TraceNestOptions {
+export interface TraceNestOptions extends Partial<NodeErrorOptions> {
   /** Project API key (tn_...). Defaults to process.env.TRACENEST_API_KEY. */
   apiKey?: string;
   /** Base URL of the TraceNest API. Defaults to process.env.TRACENEST_HOST, then http://localhost:3000. */
@@ -119,7 +123,12 @@ export interface TraceNestMiddleware extends Middleware {
 export function tracenest(opts?: TraceNestOptions | TraceNestClient): TraceNestMiddleware;
 /** Create a standalone client. */
 export function createClient(opts?: TraceNestOptions): TraceNestClient;
-/** Initialise the shared default client used by the top-level helpers below. */
+/**
+ * Initialise the shared clients used by the top-level helpers below.
+ * With `apiKey` → returns the log client (1.x behaviour). With only `dsn` → returns the error client.
+ */
+export function init(opts: TraceNestOptions & { apiKey: string }): TraceNestClient;
+export function init(opts: TraceNestOptions & { dsn: string }): TraceNestClient | ErrorClient;
 export function init(opts?: TraceNestOptions): TraceNestClient;
 /** The client created by init(), or null. */
 export function getClient(): TraceNestClient | null;
@@ -133,6 +142,13 @@ export function debug(message: string, meta?: Record<string, unknown>): void;
 export function info(message: string, meta?: Record<string, unknown>): void;
 export function warn(message: string, meta?: Record<string, unknown>): void;
 export function error(message: string, meta?: Record<string, unknown>): void;
-export function captureException(err: unknown, meta?: Record<string, unknown>): void;
+/** With a dsn: a grouped error event (returns event_id). Without: an error-level log line (1.x). */
+export function captureException(err: unknown, meta?: Record<string, unknown>): string | undefined | void;
+/** Requires init({ dsn }). */
+export function captureMessage(message: string, level?: Level): string | undefined;
+/** Requires init({ dsn }). The id is hashed before sending. */
+export function setUser(user: User | null): void;
+/** Express error middleware for error monitoring (requires init({ dsn })). */
+export function expressErrorHandler(): ErrorMiddleware;
 export function flush(): Promise<void>;
 export function shutdown(): Promise<void>;

@@ -61,3 +61,19 @@ jobs:
         run: |
           npm install --legacy-peer-deps
           npm run build
+
+  sdk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./sdk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - name: Build browser bundle and enforce 10 KB gzip budget
+        run: npm run size
+      - name: SDK tests (node:test)
+        run: npm test

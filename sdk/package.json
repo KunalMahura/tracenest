@@ -1,7 +1,7 @@
 {
   "name": "@tracenest/sdk",
-  "version": "1.1.0",
-  "description": "Zero-dependency Node.js SDK for TraceNest — request tracing, logs and error monitoring for Express and plain node:http apps",
+  "version": "1.2.0",
+  "description": "TraceNest SDK: automatic error monitoring for browsers and Node.js (grouped issues, breadcrumbs, PII scrubbing) plus request tracing and structured logs for Express and node:http",
   "main": "index.js",
   "types": "index.d.ts",
   "exports": {
@@ -9,31 +9,53 @@
       "types": "./index.d.ts",
       "default": "./index.js"
     },
+    "./node": {
+      "types": "./node.d.ts",
+      "default": "./src/node.js"
+    },
+    "./browser": {
+      "types": "./browser.d.ts",
+      "import": "./dist/browser.mjs",
+      "default": "./dist/browser.cjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
     "index.d.ts",
-    "README.md"
+    "node.d.ts",
+    "browser.d.ts",
+    "errors.d.ts",
+    "src/",
+    "dist/",
+    "README.md",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=16"
   },
   "sideEffects": false,
   "scripts": {
-    "prepublishOnly": "node -e \"require('./index.js')\""
+    "build": "node scripts/build.js",
+    "size": "node scripts/build.js --check-size",
+    "test": "node --test",
+    "prepublishOnly": "npm run build && npm test && node -e \"require('./index.js')\""
   },
   "keywords": [
-    "tracenest",
-    "logging",
-    "monitoring",
-    "observability",
     "apm",
-    "tracing",
+    "breadcrumbs",
+    "browser",
+    "error-monitoring",
     "error-tracking",
     "express",
+    "http",
+    "logging",
     "middleware",
-    "http"
+    "monitoring",
+    "observability",
+    "sentry-alternative",
+    "tracenest",
+    "tracing"
   ],
   "author": "KunalMahura",
   "license": "MIT",
@@ -48,5 +70,10 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "unpkg": "./dist/tracenest.min.js",
+  "jsdelivr": "./dist/tracenest.min.js",
+  "devDependencies": {
+    "esbuild": "^0.24.0"
   }
 }
