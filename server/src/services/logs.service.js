@@ -80,8 +80,6 @@ async function searchLogs(projectId, opts = {}) {
   if (level)      match.level = level;
   // One request's logs: ignore the time range (a trace is a few seconds long anyway)
   if (traceId)    { match.traceId = String(traceId); delete match.timestamp; }
-  // One request's logs: ignore the time range (a trace is a few seconds long anyway)
-  if (traceId)    { match.traceId = String(traceId); delete match.timestamp; }
   if (statusCode) match.statusCode = Number(statusCode);
 
   // Keyset pagination: fetch docs OLDER than the cursor timestamp

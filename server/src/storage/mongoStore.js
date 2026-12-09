@@ -71,27 +71,35 @@ function createMongoStore() {
       if (Object.keys(addToSet).length) update.$addToSet = addToSet;
 
       const filter = { projectId, fingerprint: group.fingerprint };
-      let res;
+      // new:false returns the document as it was BEFORE this update:
+      //   null              → the upsert just created it (a new issue)
+      //   status 'resolved' → the bug came back (a regression)
+      // This works the same on every Mongoose/driver version (unlike asking
+      // for raw result metadata, which changed shape between versions).
+      const opts = { upsert: true, new: false, lean: true };
+      let prev;
       try {
-        res = await Issue.findOneAndUpdate(filter, update, { upsert: true, new: true, includeResultMetadata: true, lean: true });
+        prev = await Issue.findOneAndUpdate(filter, update, opts);
       } catch (err) {
         // Two workers inserted the same new fingerprint at the same moment:
         // the unique index rejected one. Retrying turns it into a normal update.
         if (err.code !== 11000) throw err;
-        res = await Issue.findOneAndUpdate(filter, update, { upsert: true, new: true, includeResultMetadata: true, lean: true });
+        prev = await Issue.findOneAndUpdate(filter, update, opts);
       }
-      let issue = res.value;
-      const isNew = !res.lastErrorObject.updatedExisting;
+      const isNew = !prev;
 
       let isRegression = false;
-      if (issue.status === 'resolved') {
+      if (prev && prev.status === 'resolved') {
+        // Conditional update: only ONE worker can flip resolved → open.
         const r = await Issue.updateOne(
-          { _id: issue._id, status: 'resolved' },
+          { _id: prev._id, status: 'resolved' },
           { $set: { status: 'open', regressedAt: now }, $unset: { resolvedAt: 1 } }
         );
         isRegression = r.modifiedCount === 1;
-        issue = { ...issue, status: 'open', regressedAt: now };
       }
+
+      // Read the issue as it is now (counters after this event, status after a regression).
+      const issue = await Issue.findOne(filter).lean();
 
       // Distinct users per issue: Redis HyperLogLog = ~0.8% error using 12 KB,
       // no matter if 10 or 10 million users hit the bug.
