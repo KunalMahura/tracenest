@@ -21,8 +21,12 @@ function todayUTC(now = new Date()) {
   return now.toISOString().slice(0, 10);
 }
 
-function quotaKey(projectId, day = todayUTC()) {
-  return `quota:${projectId}:${day}`;
+/**
+ * kind 'logs' keeps the original key (quota:<id>:<day>) so existing counters
+ * are unaffected; error events get their own counter and limit.
+ */
+function quotaKey(projectId, day = todayUTC(), kind = 'logs') {
+  return kind === 'logs' ? `quota:${projectId}:${day}` : `quota:${kind}:${projectId}:${day}`;
 }
 
 /** Next UTC midnight, when the counter resets. */
@@ -30,9 +34,10 @@ function nextResetDate(now = new Date()) {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
 }
 
-function limitFor(project) {
-  const q = project.dailyLogQuota;
-  return Number.isFinite(q) && q >= 0 ? q : env.DEFAULT_DAILY_LOG_QUOTA;
+function limitFor(project, kind = 'logs') {
+  const q = kind === 'events' ? project.dailyEventQuota : project.dailyLogQuota;
+  const fallback = kind === 'events' ? env.DEFAULT_DAILY_EVENT_QUOTA : env.DEFAULT_DAILY_LOG_QUOTA;
+  return Number.isFinite(q) && q >= 0 ? q : fallback;
 }
 
 function buildStatus(limit, used) {
@@ -52,10 +57,10 @@ function buildStatus(limit, used) {
  * @param {object} project — Project document (needs _id and dailyLogQuota)
  * @param {number} count   — number of logs in this request
  */
-async function reserveQuota(project, count) {
+async function reserveQuota(project, count, kind = 'logs') {
   const redis = getRedis();
-  const key   = quotaKey(project._id);
-  const limit = limitFor(project);
+  const key   = quotaKey(project._id, todayUTC(), kind);
+  const limit = limitFor(project, kind);
 
   const [[incErr, used]] = await redis.multi().incrby(key, count).expire(key, KEY_TTL_SECONDS).exec();
   if (incErr) throw incErr;
@@ -68,9 +73,9 @@ async function reserveQuota(project, count) {
 }
 
 /** Read-only usage for today. */
-async function getUsage(project) {
-  const raw = await getRedis().get(quotaKey(project._id));
-  return buildStatus(limitFor(project), parseInt(raw, 10) || 0);
+async function getUsage(project, kind = 'logs') {
+  const raw = await getRedis().get(quotaKey(project._id, todayUTC(), kind));
+  return buildStatus(limitFor(project, kind), parseInt(raw, 10) || 0);
 }
 
 /** Writes X-Quota-* headers so SDKs and curl users can see their usage. */

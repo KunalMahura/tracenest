@@ -20,6 +20,8 @@ const analyticsRoutes = require('./routes/analytics.routes');
 const alertsRoutes    = require('./routes/alerts.routes');
 const sseRoutes       = require('./routes/sse.routes');
 const monitorsRoutes  = require('./routes/monitors.routes');
+const issuesRoutes    = require('./routes/issues.routes');
+const sourcemapRoutes = require('./routes/sourcemaps.routes');
 
 const { version } = require('../package.json');
 
@@ -43,7 +45,7 @@ app.use(helmet());
 const ingestCors = cors({
   origin: '*',
   methods: ['POST', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'X-API-Key'],
+  allowedHeaders: ['Content-Type', 'X-API-Key', 'X-TraceNest-Key'],
   exposedHeaders: ['X-Quota-Limit', 'X-Quota-Used', 'X-Quota-Remaining', 'X-Quota-Reset', 'Retry-After'],
   maxAge: 86400,
 });
@@ -74,9 +76,14 @@ app.use(generalLimiter);
 // ── Body parsing ───────────────────────────────────────────────────
 // IMPORTANT: Skip JSON body parser for the NDJSON stream endpoint.
 // That route pipes req directly into the NDJSONParser stream.
+// Routes with their own body parser (and size limit) are skipped here:
+//   /api/ingest/stream  — streamed NDJSON
+//   /api/ingest/events  — text/plain JSON, 200 KB limit
+//   /api/sourcemaps     — large JSON uploads, 30 MB limit
+const OWN_BODY_PARSER = new Set(['/api/ingest/stream', '/api/ingest/events', '/api/sourcemaps']);
 app.use((req, res, next) => {
-  if (req.path === '/api/ingest/stream') {
-    return next(); // Don't buffer the body — let the controller stream it
+  if (OWN_BODY_PARSER.has(req.path)) {
+    return next(); // Don't buffer the body here — the route handles it
   }
   express.json({ limit: '10mb' })(req, res, next);
 });
@@ -113,6 +120,7 @@ app.get('/health', async (_req, res) => {
 
 // ── API Routes ─────────────────────────────────────────────────────
 app.use('/api/auth',      authRoutes);
+app.use('/api/projects/:projectId/issues', issuesRoutes); // before /api/projects so it isn't shadowed
 app.use('/api/projects',  projectRoutes);
 app.use('/api/ingest',    ingestRoutes);
 app.use('/api/logs',      logsRoutes);
@@ -120,6 +128,7 @@ app.use('/api/analytics', analyticsRoutes);
 app.use('/api/alerts',    alertsRoutes);
 app.use('/api/sse',       sseRoutes);
 app.use('/api/monitors',  monitorsRoutes);
+app.use('/api/sourcemaps', sourcemapRoutes);
 
 // ── 404 catch-all ──────────────────────────────────────────────────
 app.use((req, res) => {

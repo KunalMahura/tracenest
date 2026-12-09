@@ -29,6 +29,8 @@ const { QUEUE_NAME }            = require('../queues/logQueue');
 const alertService              = require('../services/alert.service');
 const Monitor                   = require('../models/Monitor');
 const { runMonitorCheck }       = require('../services/monitor.service');
+const { getEventQueue }         = require('../queues/eventQueue');
+const { processEventJob }       = require('../services/eventProcessor');
 
 const { WORKER_BATCH_SIZE, WORKER_CONCURRENCY } = env;
 
@@ -174,6 +176,15 @@ async function startWorker() {
     `Log worker ready (queue="${QUEUE_NAME}", concurrency=${WORKER_CONCURRENCY}, batchSize=${WORKER_BATCH_SIZE})`
   );
 
+  // Error events (Phase 2): fingerprint → group into issues → store
+  const eventQueue = getEventQueue();
+  if (eventQueue.kind === 'bullmq') {
+    eventQueue.process(processEventJob, { concurrency: WORKER_CONCURRENCY });
+    logger.info(`Event worker ready (queue="event-processing", concurrency=${WORKER_CONCURRENCY})`);
+  } else {
+    logger.warn('EVENT_QUEUE=memory: error events are processed inside the API process, not this worker');
+  }
+
   // Uptime monitor scheduler — first tick right away, then every 30s
   runDueMonitors();
   const monitorInterval = setInterval(runDueMonitors, MONITOR_TICK_MS);
@@ -184,6 +195,7 @@ async function startWorker() {
     logger.info(`[worker] ${signal} received — closing worker gracefully...`);
     clearInterval(monitorInterval);
     await worker.close();
+    await eventQueue.close();
     await Promise.allSettled([getRedis().quit(), mongoose.connection.close()]);
     logger.info('[worker] Worker closed');
     process.exit(0);

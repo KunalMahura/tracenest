@@ -30,6 +30,9 @@ const EVENTS = {
   LOG_BATCH_SAVED:  'log:batch:saved',   // Worker saved a batch; payload: { projectId, count }
   ALERT_TRIGGERED:  'alert:triggered',   // An alert rule fired; payload: { alert, rule }
   ALERT_RESOLVED:   'alert:resolved',    // An alert was resolved; payload: { alert }
+  // Error monitoring (Phase 2+)
+  ISSUE_EVENT:      'issue:event',       // Worker grouped an event; payload: { projectId, issue, event, isNew, isRegression }
+  ISSUE_UPDATE:     'issue:update',      // Slim issue change for the live feed; payload: { projectId, issue, kind }
 };
 
 // ── Cross-process bridge (Redis Pub/Sub) ────────────────────────────
@@ -38,7 +41,8 @@ const EVENTS = {
 // reach the API process, where the SSE live-feed clients are connected.
 
 const BRIDGE_CHANNEL = 'tracenest:events';
-const BRIDGED_EVENTS = [EVENTS.LOG_BATCH_SAVED, EVENTS.ALERT_TRIGGERED, EVENTS.ALERT_RESOLVED];
+// ISSUE_EVENT is NOT bridged (it carries the full event); ISSUE_UPDATE is the slim version for SSE.
+const BRIDGED_EVENTS = [EVENTS.LOG_BATCH_SAVED, EVENTS.ALERT_TRIGGERED, EVENTS.ALERT_RESOLVED, EVENTS.ISSUE_UPDATE];
 
 /**
  * Worker side: forward bridged events to Redis.

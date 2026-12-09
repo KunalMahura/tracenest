@@ -134,6 +134,11 @@ appEvents.on(EVENTS.LOG_BATCH_SAVED, async ({ projectId, count }) => {
   }
 });
 
+// New / regressed / status-changed issues (Phase 2): slim payload, see issues.controller slim()
+appEvents.on(EVENTS.ISSUE_UPDATE, ({ projectId, issue, kind }) => {
+  broadcastToProject(String(projectId), 'issue', { kind, issue });
+});
+
 appEvents.on(EVENTS.ALERT_TRIGGERED, ({ alert, rule }) => {
   broadcastToProject(String(alert.projectId), 'alert', { alert, rule });
 });

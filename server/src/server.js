@@ -23,6 +23,8 @@ const app    = require('./app');
 const { verifyDependencies }       = require('./config/startup');
 const { createRedisConnection, getRedis } = require('./config/redis');
 const { subscribeEventsFromRedis } = require('./utils/events');
+const { getEventQueue }            = require('./queues/eventQueue');
+const { processEventJob }          = require('./services/eventProcessor');
 
 const server = http.createServer(app);
 let subscriber = null;
@@ -34,6 +36,13 @@ async function start() {
     // Dedicated connection — a subscribed ioredis client can't run other commands
     subscriber = createRedisConnection();
     await subscribeEventsFromRedis(subscriber, logger);
+
+    // With EVENT_QUEUE=memory there is no separate worker for error events:
+    // process them here (handy for a one-process demo; use bullmq in production).
+    if (getEventQueue().kind === 'memory') {
+      getEventQueue().process(processEventJob, { concurrency: 2 });
+      logger.warn('EVENT_QUEUE=memory — error events are processed in the API process');
+    }
 
     server.listen(env.PORT, () => {
       logger.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
