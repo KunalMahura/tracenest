@@ -1,18 +1,43 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { api } from '../api';
-import { Plus, Trash2, ToggleLeft, ToggleRight, CheckCircle, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Plus, Trash2, ToggleLeft, ToggleRight, CheckCircle, AlertTriangle, RefreshCw, Send, Mail, Hash, Webhook } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import CopyButton from '../components/CopyButton';
 
 const CONDITION_LABELS = {
+  new_issue:          'New issue (error never seen before)',
+  regression:         'Regression (resolved issue comes back)',
+  issue_spike:        'Issue spike (N events in M minutes)',
+  new_release_errors: 'Errors after a new release',
   error_rate:    'Error Rate %',
   p95_latency:   'P95 Latency (ms)',
   p99_latency:   'P99 Latency (ms)',
   request_count: 'Request Count',
 };
 
+// Rules that don't need a threshold
+const NO_THRESHOLD = ['new_issue', 'regression'];
+
+/** Human description of a rule's condition. */
+function describeRule(rule) {
+  switch (rule.conditionType) {
+    case 'new_issue': return 'When a new issue is first seen';
+    case 'regression': return 'When a resolved issue happens again';
+    case 'issue_spike': return `When one issue gets ≥ ${rule.threshold} events in ${rule.windowMinutes} min`;
+    case 'new_release_errors': return `When a new release has ≥ ${rule.threshold || 1} errors in its first ${rule.windowMinutes} min`;
+    default: return `${CONDITION_LABELS[rule.conditionType]} > ${rule.threshold} over ${rule.windowMinutes}min window`;
+  }
+}
+
 function RuleForm({ projectId, onCreated, onCancel }) {
   const [name, setName]         = useState('');
-  const [cond, setCond]         = useState('error_rate');
+  const [cond, setCond]         = useState('new_issue');
+  const [emailOn, setEmailOn]   = useState(true);
+  const [emailTo, setEmailTo]   = useState('');
+  const [slack, setSlack]       = useState('');
+  const [cooldown, setCooldown] = useState(30);
+  const [envName, setEnvName]   = useState('');
   const [threshold, setThresh]  = useState('');
   const [window, setWindow]     = useState(5);
   const [webhook, setWebhook]   = useState('');
@@ -27,9 +52,14 @@ function RuleForm({ projectId, onCreated, onCancel }) {
       await api.alerts.createRule({
         projectId,
         name, conditionType: cond,
-        threshold: Number(threshold),
+        threshold: NO_THRESHOLD.includes(cond) || threshold === '' ? undefined : Number(threshold),
         windowMinutes: Number(window),
         webhookUrl: webhook || undefined,
+        slackWebhookUrl: slack || undefined,
+        emailEnabled: emailOn,
+        emailTo: emailTo.split(',').map((x) => x.trim()).filter(Boolean),
+        cooldownMinutes: Number(cooldown),
+        environment: envName.trim(),
       });
       onCreated();
     } catch (e) {
@@ -43,7 +73,7 @@ function RuleForm({ projectId, onCreated, onCancel }) {
     <form onSubmit={submit} className="card border-teal-300 space-y-4 shadow-sm bg-cream-50">
       <div className="flex items-center justify-between border-b border-ink/15 pb-3">
         <h3 className="text-sm font-bold text-ink">Create Alert Rule</h3>
-        <span className="text-xs text-ink-500">Evaluated on every incoming log batch</span>
+        <span className="text-xs text-ink-500">Issue rules run on every error event; metric rules on every log batch</span>
       </div>
 
       {err && (
@@ -67,15 +97,32 @@ function RuleForm({ projectId, onCreated, onCancel }) {
         </div>
         <div>
           <label className="block text-xs text-ink-500 mb-1 font-semibold">Threshold Trigger</label>
-          <input className="input" type="number" value={threshold} onChange={e=>setThresh(e.target.value)} required placeholder={cond === 'error_rate' ? '5 (%)' : '1000 (ms)'} />
+          <input className="input" type="number" value={threshold} onChange={e=>setThresh(e.target.value)} required={!NO_THRESHOLD.includes(cond) && cond !== 'new_release_errors'} disabled={NO_THRESHOLD.includes(cond)} placeholder={NO_THRESHOLD.includes(cond) ? 'not needed' : cond === 'error_rate' ? '5 (%)' : cond === 'issue_spike' ? '50 (events)' : cond === 'new_release_errors' ? '1 (errors)' : '1000 (ms)'} />
         </div>
         <div>
           <label className="block text-xs text-ink-500 mb-1 font-semibold">Window (minutes)</label>
           <input className="input" type="number" value={window} onChange={e=>setWindow(e.target.value)} min={1} max={1440} />
         </div>
         <div>
-          <label className="block text-xs text-ink-500 mb-1 font-semibold">Webhook URL (Slack / Discord)</label>
-          <input className="input" value={webhook} onChange={e=>setWebhook(e.target.value)} placeholder="https://hooks.slack.com/services/…" />
+          <label className="block text-xs text-ink-500 mb-1 font-semibold">Cooldown (minutes between repeat alerts)</label>
+          <input className="input" type="number" value={cooldown} onChange={e=>setCooldown(e.target.value)} min={0} max={10080} />
+        </div>
+        <div className="md:col-span-2 flex items-center gap-2">
+          <input id="email-on" type="checkbox" checked={emailOn} onChange={e=>setEmailOn(e.target.checked)} />
+          <label htmlFor="email-on" className="text-xs text-ink-700 font-semibold">Email the project owner</label>
+          <input className="input flex-1" value={emailTo} onChange={e=>setEmailTo(e.target.value)} placeholder="Also email (comma separated): oncall@company.com" />
+        </div>
+        <div>
+          <label className="block text-xs text-ink-500 mb-1 font-semibold">Slack incoming webhook</label>
+          <input className="input" value={slack} onChange={e=>setSlack(e.target.value)} placeholder="https://hooks.slack.com/services/…" />
+        </div>
+        <div>
+          <label className="block text-xs text-ink-500 mb-1 font-semibold">Generic webhook (signed, HMAC-SHA256)</label>
+          <input className="input" value={webhook} onChange={e=>setWebhook(e.target.value)} placeholder="https://api.yourapp.com/tracenest-hook" />
+        </div>
+        <div>
+          <label className="block text-xs text-ink-500 mb-1 font-semibold">Environment (optional)</label>
+          <input className="input" value={envName} onChange={e=>setEnvName(e.target.value)} placeholder="production" />
         </div>
       </div>
 
@@ -96,17 +143,21 @@ export default function AlertsPage() {
   const [tab, setTab]      = useState('triggered');
   const [adding, setAdding]= useState(false);
   const [loading, setLoading] = useState(false);
+  const [deliveries, setDeliveries] = useState([]);
+  const [testMsg, setTestMsg] = useState('');
 
   const load = useCallback(async () => {
     if (!project) return;
     setLoading(true);
     try {
-      const [r, a] = await Promise.all([
+      const [r, a, d] = await Promise.all([
         api.alerts.listRules(project._id),
         api.alerts.list(project._id),
+        api.alerts.deliveries(project._id).catch(() => ({ deliveries: [] })),
       ]);
       setRules(r);
       setAlerts(a.alerts || a);
+      setDeliveries(d.deliveries || []);
     } catch(e) { console.error(e); }
     finally { setLoading(false); }
   }, [project]);
@@ -124,6 +175,15 @@ export default function AlertsPage() {
     if (!confirm('Delete this alert rule?')) return;
     try { await api.alerts.deleteRule(id); load(); }
     catch(e) { console.error(e); }
+  };
+
+  const testRule = async (rule) => {
+    setTestMsg(`Sending test for "${rule.name}"…`);
+    try {
+      const d = await api.alerts.testRule(rule._id);
+      setTestMsg(d.deliveries.length ? d.deliveries.map((x) => `${x.channel}: ${x.status}${x.error ? ` (${x.error})` : ''}`).join(' · ') : 'Rule has no channels');
+      load();
+    } catch (e) { setTestMsg(e.message); }
   };
 
   const resolveAlert = async (id) => {
@@ -180,6 +240,7 @@ export default function AlertsPage() {
         {[
           { key: 'triggered', label: `Triggered (${alerts.length})` },
           { key: 'rules',     label: `Rules (${rules.length})`      },
+          { key: 'deliveries', label: `Delivery log (${deliveries.length})` },
         ].map(({ key, label }) => (
           <button
             key={key}
@@ -225,11 +286,12 @@ export default function AlertsPage() {
                     </span>
                   ) : (
                     <span className="text-[10px] text-vermilion-700 bg-vermilion-100 border border-vermilion-200 px-2 py-0.5 rounded-full font-bold animate-pulse">
-                      Active Spike
+                      {alert.kind ? alert.kind.replace(/_/g, ' ') : 'Active Spike'}
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-ink-800 mt-1 font-medium">{alert.message}</p>
+                {alert.issueId && <Link to={`/issues/${alert.issueId}`} className="text-[11px] text-teal-700 font-semibold hover:underline">Open issue →</Link>}
                 <p className="text-[11px] text-ink-500 mt-1 font-mono">Triggered: {new Date(alert.createdAt).toLocaleString()}</p>
               </div>
               {!alert.resolved && (
@@ -246,9 +308,26 @@ export default function AlertsPage() {
         </div>
       )}
 
+      {/* Delivery log */}
+      {tab === 'deliveries' && (
+        <div className="card !p-0 overflow-hidden">
+          {deliveries.length === 0 && <p className="text-xs text-ink-500 text-center py-10">No notifications sent yet.</p>}
+          {deliveries.map((d) => (
+            <div key={d._id} className="px-4 py-2 border-b border-ink/10 last:border-0 grid grid-cols-[80px_80px_1fr_70px_150px] gap-3 text-[11px] items-center">
+              <span className="font-semibold text-ink">{d.channel}</span>
+              <span className={d.status === 'success' ? 'text-teal-700 font-bold' : d.status === 'skipped' ? 'text-ink-500 font-bold' : 'text-vermilion-700 font-bold'}>{d.status}</span>
+              <span className="font-mono text-ink-600 truncate" title={d.error || ''}>{d.target}{d.error ? ` — ${d.error}` : ''}</span>
+              <span className="text-ink-500">{d.attempts} try{d.attempts === 1 ? '' : 's'}</span>
+              <span className="text-ink-500">{new Date(d.createdAt).toLocaleString()}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Rules */}
       {tab === 'rules' && (
         <div className="space-y-3">
+          {testMsg && <p className="text-xs bg-cream-50 border border-ink/15 rounded-lg px-3 py-2 text-ink-700">{testMsg}</p>}
           {rules.length === 0 && (
             <div className="card text-center text-ink-500 py-12 bg-cream-50">
               <p className="font-semibold text-sm text-ink">No alert rules configured yet</p>
@@ -266,11 +345,17 @@ export default function AlertsPage() {
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-bold text-ink">{rule.name}</p>
                 <p className="text-xs text-ink-500 mt-0.5 font-medium">
-                  {CONDITION_LABELS[rule.conditionType]} &gt; <span className="font-bold text-ink">{rule.threshold}</span> over {rule.windowMinutes}min window
+                  {describeRule(rule)}{rule.environment ? ` · ${rule.environment} only` : ''}{rule.cooldownMinutes ? ` · cooldown ${rule.cooldownMinutes} min` : ''}
                 </p>
-                {rule.webhookUrl && (
-                  <p className="text-xs text-teal-500 mt-0.5 truncate font-mono">🔗 {rule.webhookUrl}</p>
-                )}
+                <div className="flex flex-wrap gap-3 mt-1 text-[11px] text-ink-600">
+                  {rule.emailEnabled !== false && <span className="inline-flex items-center gap-1"><Mail size={11} /> owner{rule.emailTo?.length ? ` + ${rule.emailTo.join(', ')}` : ''}</span>}
+                  {rule.slackWebhookUrl && <span className="inline-flex items-center gap-1"><Hash size={11} /> Slack</span>}
+                  {rule.webhookUrl && (
+                    <span className="inline-flex items-center gap-1 font-mono truncate max-w-xs"><Webhook size={11} /> {rule.webhookUrl}
+                      {rule.webhookSecret && <CopyButton text={rule.webhookSecret} label="Signing secret" className="!px-1.5 !py-0.5 ml-1" />}
+                    </span>
+                  )}
+                </div>
               </div>
               <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold border ${
                 rule.enabled
@@ -279,6 +364,9 @@ export default function AlertsPage() {
               }`}>
                 {rule.enabled ? 'Active' : 'Paused'}
               </span>
+              <button type="button" onClick={() => testRule(rule)} className="text-ink-500 hover:text-teal-700 p-1 cursor-pointer" title="Send a test notification">
+                <Send size={15} />
+              </button>
               <button
                 type="button"
                 onClick={() => deleteRule(rule._id)}

@@ -4,6 +4,18 @@ const Project = require('../models/Project');
 const env     = require('../config/env');
 const { getUsage } = require('../services/quota.service');
 const publicKeyMiddleware = require('../middleware/publicKey.middleware');
+const AlertRule = require('../models/AlertRule');
+
+/**
+ * Every new project gets two issue alerts by default, emailed to the owner:
+ * "new issue" and "regression". Owners can edit or disable them on the Alerts page.
+ */
+function createDefaultAlertRules(projectId) {
+  return AlertRule.insertMany([
+    { projectId, name: 'New issue', conditionType: 'new_issue', cooldownMinutes: 0 },
+    { projectId, name: 'Resolved issue came back', conditionType: 'regression', cooldownMinutes: 60 },
+  ]);
+}
 
 /**
  * Builds the DSN shown in the dashboard: https://<publicKey>@<api host>/<projectId>
@@ -52,6 +64,8 @@ async function createProject(req, res, next) {
       apiKeyHash:   hash,
       apiKeyPrefix: prefix,
     });
+
+    await createDefaultAlertRules(project._id);
 
     return res.status(201).json({
       success: true,
@@ -239,6 +253,7 @@ async function rotatePublicKey(req, res, next) {
 }
 
 module.exports = {
+  createDefaultAlertRules,
   getDsn,
   updateSettings,
   rotatePublicKey,

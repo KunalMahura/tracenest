@@ -111,6 +111,8 @@ export const api = {
     updateRule:  (id, data)      => request(`/api/alerts/rules/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     deleteRule:  (id)            => request(`/api/alerts/rules/${id}`, { method: 'DELETE' }),
     resolve:     (id)            => request(`/api/alerts/${id}/resolve`, { method: 'PATCH' }),
+    testRule:    (id)            => request(`/api/alerts/rules/${id}/test`, { method: 'POST' }),
+    deliveries:  (projectId)     => request(`/api/alerts/deliveries?projectId=${projectId}`),
   },
 
   // ── Uptime monitors ─────────────────────────────────────────────

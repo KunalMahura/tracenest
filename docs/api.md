@@ -254,3 +254,59 @@ Establishes a persistent Server-Sent Events connection. Emits:
 - Raw events: `EVENT_TTL_DAYS` (30).
 - Source maps: `SOURCEMAP_TTL_DAYS` (90).
 - Issues are kept. Run `node scripts/migrate-phase2.js` once after upgrading.
+
+
+---
+
+## Alerting (issue rules, channels, delivery log)
+
+### Rule types (`POST /api/alerts/rules`, JWT)
+| conditionType | fires when | uses |
+|---|---|---|
+| `new_issue` | a fingerprint is seen for the first time | — |
+| `regression` | a **resolved** issue happens again | `cooldownMinutes` |
+| `issue_spike` | one issue gets ≥ `threshold` events in `windowMinutes` | `threshold`, `windowMinutes`, `cooldownMinutes` |
+| `new_release_errors` | a release has ≥ `threshold` errors within `windowMinutes` of its first event | `threshold` (default 1), `windowMinutes` (default 60) |
+| `error_rate`, `p95_latency`, `p99_latency`, `request_count` | metric rules over logs (unchanged from 1.x) | `threshold`, `windowMinutes` |
+
+Channel fields:
+- `emailEnabled`: default `true`. Emails the project owner.
+- `emailTo`: extra recipients.
+- `slackWebhookUrl`
+- `webhookUrl`
+- `environment`: an optional filter.
+
+New projects get two default rules, "New issue" and "Resolved issue came back". For existing projects, run `node scripts/migrate-phase3.js`.
+
+### Other endpoints
+- `POST /api/alerts/rules/:id/test` sends a test notification on every channel of the rule.
+- `GET /api/alerts/deliveries?projectId=` returns the delivery log: channel, masked target, `success|failed|skipped`, attempts, error. Entries are kept for 30 days.
+
+### Anti-spam
+Before an alert fires, the worker runs `SET alertcd:<rule>:<issue> NX EX cooldown` in Redis. Only the worker that wins that SET sends the alert.
+- An issue alerts at most once per cooldown, even with parallel workers.
+- `new_release_errors` alerts once per release.
+- Issues marked **ignored** never alert.
+
+### Webhook security
+- **SSRF**: URLs are checked when the rule is saved, and again before every send.
+  - Only http/https, and no credentials in the URL.
+  - The DNS answer must not contain private, loopback, link-local, CGNAT, multicast or reserved IPv4/IPv6 addresses.
+  - The connection goes to the IP that was checked, so DNS rebinding can't swap it.
+  - Redirects are not followed. Requests time out after 5 s.
+- **Retries**: on network errors, 429 and 5xx, after 0.5 s, 2 s and 8 s. Other 4xx responses are not retried.
+- **Signature**: every generic webhook carries these headers:
+  - `X-TraceNest-Event`
+  - `X-TraceNest-Delivery`: a unique id per delivery
+  - `X-TraceNest-Timestamp`
+  - `X-TraceNest-Signature: sha256=<hex>`, where the hex value is `HMAC_SHA256(webhookSecret, timestamp + "." + rawBody)`
+
+Verify it like this (Node.js):
+
+```js
+const expected = 'sha256=' + crypto.createHmac('sha256', SECRET).update(`${req.headers['x-tracenest-timestamp']}.${rawBody}`).digest('hex');
+const ok = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(req.headers['x-tracenest-signature']))
+  && Math.abs(Date.now() / 1000 - Number(req.headers['x-tracenest-timestamp'])) < 300;
+```
+
+The webhook body still contains `alert` and `rule` as in 1.x, without the secret. It adds `kind`, `project`, `issue` and `release`.

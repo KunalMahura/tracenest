@@ -18,12 +18,19 @@ const Project   = require('../models/Project');
 const AlertRule = require('../models/AlertRule');
 const Alert     = require('../models/Alert');
 const logger    = require('../utils/logger');
+const AlertDelivery = require('../models/AlertDelivery');
+const { deliverAlert } = require('../services/notifier.service');
+const { clearRuleCache } = require('../services/issueAlert.service');
+
+// Fields an owner may set on a rule (create and update).
+const EDITABLE = ['name', 'conditionType', 'threshold', 'windowMinutes', 'webhookUrl', 'enabled',
+  'emailEnabled', 'emailTo', 'slackWebhookUrl', 'cooldownMinutes', 'environment'];
 
 // ── RULES ──────────────────────────────────────────────────────────
 
 async function createRule(req, res, next) {
   try {
-    const { projectId, name, conditionType, threshold, windowMinutes, webhookUrl } = req.body;
+    const { projectId, name, conditionType, threshold, windowMinutes } = req.body;
 
     if (!projectId || !mongoose.isValidObjectId(projectId)) {
       return res.status(400).json({ success: false, error: 'Valid projectId is required' });
@@ -34,14 +41,15 @@ async function createRule(req, res, next) {
       return res.status(404).json({ success: false, error: 'Project not found' });
     }
 
-    const rule = await AlertRule.create({
-      projectId,
-      name:           name?.trim(),
-      conditionType,
-      threshold:      Number(threshold),
-      windowMinutes:  windowMinutes ? Number(windowMinutes) : 5,
-      webhookUrl:     webhookUrl || undefined,
-    });
+    const doc = { projectId, name: name?.trim(), conditionType };
+    EDITABLE.forEach((f) => { if (req.body[f] !== undefined && doc[f] === undefined) doc[f] = req.body[f]; });
+    if (threshold !== undefined) doc.threshold = Number(threshold);
+    doc.windowMinutes = windowMinutes ? Number(windowMinutes) : (conditionType === 'new_release_errors' ? 60 : 5);
+    if (!doc.webhookUrl) delete doc.webhookUrl;
+    if (!doc.slackWebhookUrl) delete doc.slackWebhookUrl;
+
+    const rule = await AlertRule.create(doc);
+    clearRuleCache();
 
     logger.info(`[alerts] Created rule "${name}" for project ${projectId}`);
     return res.status(201).json({ success: true, data: rule });
@@ -85,11 +93,11 @@ async function updateRule(req, res, next) {
     const project = await Project.findOne({ _id: rule.projectId, userId: req.user.userId });
     if (!project) return res.status(403).json({ success: false, error: 'Access denied' });
 
-    const allowed = ['name', 'conditionType', 'threshold', 'windowMinutes', 'webhookUrl', 'enabled'];
-    allowed.forEach((field) => {
-      if (req.body[field] !== undefined) rule[field] = req.body[field];
+    EDITABLE.forEach((field) => {
+      if (req.body[field] !== undefined) rule[field] = req.body[field] === '' && /Url$/.test(field) ? undefined : req.body[field];
     });
     await rule.save();
+    clearRuleCache();
 
     return res.json({ success: true, data: rule });
   } catch (err) {
@@ -111,6 +119,7 @@ async function deleteRule(req, res, next) {
     if (!project) return res.status(403).json({ success: false, error: 'Access denied' });
 
     await rule.deleteOne();
+    clearRuleCache();
     return res.json({ success: true, data: { deleted: true } });
   } catch (err) {
     next(err);
@@ -176,7 +185,48 @@ async function resolveAlert(req, res, next) {
   }
 }
 
+/**
+ * GET /api/alerts/deliveries?projectId=
+ * Delivery log: which email/Slack/webhook notifications were sent, skipped or failed.
+ */
+async function listDeliveries(req, res, next) {
+  try {
+    const { projectId } = req.query;
+    if (!projectId || !mongoose.isValidObjectId(projectId)) {
+      return res.status(400).json({ success: false, error: 'Valid projectId is required' });
+    }
+    const project = await Project.findOne({ _id: projectId, userId: req.user.userId });
+    if (!project) return res.status(404).json({ success: false, error: 'Project not found' });
+    const deliveries = await AlertDelivery.find({ projectId }).sort({ createdAt: -1 }).limit(100).lean();
+    res.json({ success: true, data: { deliveries } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * POST /api/alerts/rules/:id/test
+ * Sends a test notification through every channel of the rule.
+ */
+async function testRule(req, res, next) {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid rule ID' });
+    const rule = await AlertRule.findById(req.params.id).lean();
+    if (!rule) return res.status(404).json({ success: false, error: 'Rule not found' });
+    const project = await Project.findOne({ _id: rule.projectId, userId: req.user.userId });
+    if (!project) return res.status(403).json({ success: false, error: 'Access denied' });
+
+    const alert = { _id: undefined, projectId: rule.projectId, ruleName: rule.name, kind: 'test', message: `Test alert for rule "${rule.name}"`, createdAt: new Date() };
+    const deliveries = await deliverAlert({ alert, rule });
+    res.json({ success: true, data: { deliveries } });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
+  listDeliveries,
+  testRule,
   createRule,
   listRules,
   updateRule,
