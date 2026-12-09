@@ -355,3 +355,25 @@ priority = 10·log10(1 + events) + 20·log10(1 + users) + 25·e^(−hours since 
 ```
 
 The worker recomputes priorities every 10 minutes, because the recency part decays over time.
+
+
+---
+
+## AI root-cause assistant
+
+- `GET /api/projects/:projectId/issues/:issueId/analysis` returns `{ analysis | null, configured }`.
+- `POST /api/projects/:projectId/issues/:issueId/analyze[?refresh=1]` returns `{ analysis: { result, suspectCommits, model, usage, cached } }`.
+  - `result` is `{ summary, likely_cause, suggested_fix, confidence (0–1), evidence[], files_to_check[] }`.
+  - Errors: `503` if `ANTHROPIC_API_KEY` isn't set, `429` once `AI_RATE_LIMIT_PER_HOUR` is reached for the project, `502` on a Claude API error.
+
+How it works:
+- The request goes to the Claude Messages API with a single tool, `report_root_cause`, whose input is defined by a JSON schema. `tool_choice` forces that tool, so the answer is always structured JSON.
+- The context sent includes:
+  - the source-mapped stack with code lines
+  - the last 20 breadcrumbs
+  - the release
+  - up to 30 backend logs with the same trace id
+  - suspect commits
+- That context is scrubbed for PII again and capped at 24 KB.
+- Results are cached per fingerprint for 30 days.
+- **Suspect commits** need `GITHUB_TOKEN` on the server and the project setting `githubRepo` (`owner/repo`). They are the recent commits that touched the in-app files in the stack trace.

@@ -25,6 +25,7 @@ function createMemoryStore() {
   const releases = new Map();   // `${projectId}|${version}` → release
   const health = new Map();     // `${projectId}|${release}|${env}|${hourIso}` → counters
   const releaseUsers = new Map();
+  const aiCache = new Map();
 
   const byFingerprint = (projectId, fp) =>
     [...issues.values()].find((i) => String(i.projectId) === String(projectId) && i.fingerprint === fp);
@@ -222,6 +223,15 @@ function createMemoryStore() {
     },
     async listActiveIssues() {
       return [...issues.values()].filter((i) => i.status === 'open');
+    },
+
+    async getAiAnalysis(projectId, fingerprint) {
+      return aiCache.get(`${projectId}|${fingerprint}`) || null;
+    },
+    async saveAiAnalysis(doc) {
+      const saved = { ...doc, createdAt: new Date() };
+      aiCache.set(`${doc.projectId}|${doc.fingerprint}`, saved);
+      return saved;
     },
 
     async markIssueAlerted(issueId) {

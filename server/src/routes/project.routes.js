@@ -67,6 +67,7 @@ router.patch(
       .matches(/^(\*|(https?:\/\/)?(\*\.)?[a-z0-9.-]+(:\d+)?)$/i)
       .withMessage('Each origin must look like https://shop.example.com, *.example.com or *'),
     body('dailyEventQuota').optional().isInt({ min: 0, max: 10000000 }).toInt(),
+    body('githubRepo').optional().isString().matches(/^$|^[\w.-]+\/[\w.-]+$/).withMessage('githubRepo must look like owner/repo'),
   ],
   validate,
   updateSettings

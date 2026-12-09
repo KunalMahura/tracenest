@@ -11,6 +11,7 @@
 
 const { getStore } = require('../storage');
 const { appEvents, EVENTS } = require('../utils/events');
+const ai = require('../services/ai.service');
 
 async function listIssues(req, res, next) {
   try {
@@ -101,4 +102,32 @@ async function relatedLogs(req, res, next) {
   }
 }
 
-module.exports = { listIssues, getIssue, listIssueEvents, updateIssue, relatedLogs, traceIdsOf, slim };
+/**
+ * GET  /:issueId/analysis          cached AI analysis (or null) + whether AI is configured
+ * POST /:issueId/analyze?refresh=1 run (or re-run) the analysis
+ */
+async function getAnalysis(req, res, next) {
+  try {
+    const store = getStore();
+    const issue = await store.getIssue(req.project._id, req.params.issueId);
+    if (!issue) return res.status(404).json({ success: false, error: 'Issue not found' });
+    const analysis = await store.getAiAnalysis(req.project._id, issue.fingerprint);
+    res.json({ success: true, data: { analysis, configured: ai.isConfigured() } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function analyze(req, res, next) {
+  try {
+    const issue = await getStore().getIssue(req.project._id, req.params.issueId);
+    if (!issue) return res.status(404).json({ success: false, error: 'Issue not found' });
+    const analysis = await ai.analyzeIssue({ project: req.project, issue, refresh: req.query.refresh === '1' || req.query.refresh === 'true' });
+    res.json({ success: true, data: { analysis } });
+  } catch (err) {
+    if (err instanceof ai.AiError) return res.status(err.status).json({ success: false, error: err.message });
+    next(err);
+  }
+}
+
+module.exports = { listIssues, getIssue, listIssueEvents, updateIssue, relatedLogs, getAnalysis, analyze, traceIdsOf, slim };

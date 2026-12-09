@@ -205,7 +205,7 @@ async function getDsn(req, res, next) {
     await ensurePublicKey(project);
     res.json({
       success: true,
-      data: { dsn: buildDsn(req, project), publicKey: project.publicKey, allowedOrigins: project.allowedOrigins },
+      data: { dsn: buildDsn(req, project), publicKey: project.publicKey, allowedOrigins: project.allowedOrigins, githubRepo: project.githubRepo || '' },
     });
   } catch (err) {
     next(err);
@@ -225,6 +225,7 @@ async function updateSettings(req, res, next) {
       project.allowedOrigins = [...new Set(req.body.allowedOrigins.map((o) => String(o).trim().replace(/\/$/, '')).filter(Boolean))];
     }
     if (req.body.dailyEventQuota !== undefined) project.dailyEventQuota = req.body.dailyEventQuota;
+    if (req.body.githubRepo !== undefined) project.githubRepo = String(req.body.githubRepo).trim();
     await ensurePublicKey(project);
     await project.save();
     publicKeyMiddleware.clearCache(); // apply now on this instance (others within 30 s)

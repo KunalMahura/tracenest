@@ -11,6 +11,7 @@ const Alert     = require('../models/Alert');
 const Log       = require('../models/Log');
 const Release   = require('../models/Release');
 const ReleaseHealth = require('../models/ReleaseHealth');
+const AiAnalysis = require('../models/AiAnalysis');
 const { hourBucket } = require('../services/releaseHealth');
 const AlertDelivery = require('../models/AlertDelivery');
 const { getRedis } = require('../config/redis');
@@ -275,6 +276,18 @@ function createMongoStore() {
     async listActiveIssues({ limit = 5000 } = {}) {
       return Issue.find({ status: 'open', lastSeen: { $gte: new Date(Date.now() - 7 * 24 * 3600 * 1000) } })
         .select('projectId count usersAffected lastSeen releases regressedAt status level priority').limit(limit).lean();
+    },
+
+    // ── AI analysis cache (Phase 6) ─────────────────────────────────
+    async getAiAnalysis(projectId, fingerprint) {
+      return AiAnalysis.findOne({ projectId, fingerprint }).lean();
+    },
+    async saveAiAnalysis(doc) {
+      return AiAnalysis.findOneAndUpdate(
+        { projectId: doc.projectId, fingerprint: doc.fingerprint },
+        { $set: { ...doc, expiresAt: new Date(Date.now() + 30 * 24 * 3600 * 1000) } },
+        { upsert: true, new: true }
+      ).lean();
     },
 
     async markIssueAlerted(issueId) {

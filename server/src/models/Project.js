@@ -45,6 +45,10 @@ const projectSchema = new mongoose.Schema(
     // "*.example.com" matches any subdomain.
     allowedOrigins: { type: [String], default: [] },
 
+    // Optional "owner/repo" on GitHub: lets the AI assistant list recent
+    // commits that touched files in an issue's stack trace (Phase 6).
+    githubRepo: { type: String, trim: true, default: '' },
+
     // Max logs this project may ingest per UTC day. Today's count lives in
     // Redis (see services/quota.service.js) and resets automatically at midnight.
     dailyLogQuota: {

@@ -16,6 +16,8 @@ router.get('/', ctrl.listIssues);
 router.get('/:issueId', ctrl.getIssue);
 router.get('/:issueId/events', ctrl.listIssueEvents);
 router.get('/:issueId/related-logs', ctrl.relatedLogs); // Phase 4: logs with the same trace id
+router.get('/:issueId/analysis', ctrl.getAnalysis);      // Phase 6: cached AI root-cause analysis
+router.post('/:issueId/analyze', ctrl.analyze);          // Phase 6: run / refresh it (rate-limited)
 router.patch(
   '/:issueId',
   [

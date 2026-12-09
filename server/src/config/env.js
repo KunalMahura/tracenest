@@ -80,6 +80,15 @@ const env = {
   // 'mongo' (default) or 'memory' (tests)
   STORAGE:              process.env.STORAGE || 'mongo',
 
+  // ── AI root-cause assistant (Phase 6) ────────────────────────────
+  // Feature is OFF unless ANTHROPIC_API_KEY is set. Never commit the key.
+  ANTHROPIC_API_KEY:   process.env.ANTHROPIC_API_KEY || '',
+  ANTHROPIC_MODEL:     process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+  ANTHROPIC_VERSION:   process.env.ANTHROPIC_VERSION || '2023-06-01',
+  ANTHROPIC_API_URL:   (process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com').replace(/\/$/, ''),
+  AI_RATE_LIMIT_PER_HOUR: int('AI_RATE_LIMIT_PER_HOUR', 20), // per project
+  GITHUB_TOKEN:        process.env.GITHUB_TOKEN || '',      // optional: suspect commits
+
   // ── Misc ─────────────────────────────────────────────────────────
   STARTUP_TIMEOUT_MS: int('STARTUP_TIMEOUT_MS', 15000),
   ALERT_WEBHOOK_URL:  process.env.ALERT_WEBHOOK_URL || '',
