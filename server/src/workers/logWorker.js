@@ -188,6 +188,11 @@ async function startWorker() {
     logger.warn('EVENT_QUEUE=memory: error events are processed inside the API process, not this worker');
   }
 
+  // Heartbeat for GET /api/health: "the worker is alive" (TTL 90 s, refreshed every 15 s)
+  const beat = () => getRedis().set('worker:heartbeat', Date.now(), 'EX', 90).catch(() => {});
+  beat();
+  const heartbeatInterval = setInterval(beat, 15 * 1000);
+
   // Issue priority recompute (recency decays) — every 10 minutes
   const priorityInterval = setInterval(() => {
     recomputePriorities()
@@ -205,6 +210,7 @@ async function startWorker() {
     logger.info(`[worker] ${signal} received — closing worker gracefully...`);
     clearInterval(monitorInterval);
     clearInterval(priorityInterval);
+    clearInterval(heartbeatInterval);
     await worker.close();
     await eventQueue.close();
     await Promise.allSettled([getRedis().quit(), mongoose.connection.close()]);

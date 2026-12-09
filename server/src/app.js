@@ -119,6 +119,9 @@ app.get('/health', async (_req, res) => {
   });
 });
 
+// Deep health check: Mongo, Redis, worker heartbeat, queue backlog, enabled features
+app.get('/api/health', require('./controllers/health.controller').deepHealth);
+
 // ── API Routes ─────────────────────────────────────────────────────
 app.use('/api/auth',      authRoutes);
 app.use('/api/projects/:projectId/issues', issuesRoutes); // before /api/projects so it isn't shadowed
