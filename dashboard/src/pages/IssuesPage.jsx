@@ -97,6 +97,7 @@ export default function IssuesPage() {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <LevelDot level={i.level} />
+                {sort === 'priority' && <span className="text-[10px] font-mono px-1 rounded bg-ink text-cream-100" title="Priority score">{Math.round(i.priority || 0)}</span>}
                 <span className="text-sm font-semibold text-ink truncate">{i.title}</span>
                 {i.regressedAt && i.status === 'open' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-vermilion-50 text-vermilion-700 border border-vermilion-200 font-bold">REGRESSED</span>}
                 {i.status !== 'open' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cream-300 text-ink-700 font-bold uppercase">{i.status}</span>}

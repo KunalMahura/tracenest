@@ -16,6 +16,7 @@ import AlertsPage     from './pages/AlertsPage'
 import MonitorsPage   from './pages/MonitorsPage'
 import IssuesPage     from './pages/IssuesPage'
 import IssueDetailPage from './pages/IssueDetailPage'
+import ReleasesPage   from './pages/ReleasesPage'
 
 function RequireAuth({ children }) {
   const { user, loading } = useAuth()
@@ -69,6 +70,7 @@ createRoot(document.getElementById('root')).render(
             <Route path="/overview" element={<OverviewPage />} />
             <Route path="/issues"   element={<IssuesPage />} />
             <Route path="/issues/:issueId" element={<IssueDetailPage />} />
+            <Route path="/releases" element={<ReleasesPage />} />
             <Route path="/logs"     element={<LogExplorerPage />} />
             <Route path="/live"     element={<LiveFeedPage />} />
             <Route path="/alerts"   element={<AlertsPage />} />

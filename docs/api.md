@@ -319,3 +319,39 @@ The webhook body still contains `alert` and `rule` as in 1.x, without the secret
 - Logs accept `traceId`, a 32-hex W3C trace id, either at the top level or in `meta.traceId`. SDK 1.2 sets it automatically from the incoming `traceparent` header.
 - `GET /api/logs?projectId=&traceId=<32 hex>` returns every log of one request. The time range is ignored for this filter.
 - `GET /api/projects/:projectId/issues/:issueId/related-logs` returns `{ traceIds, logs }`. These are the backend logs whose trace id matches one of the issue's last 10 events, either from the event's own `trace_id` or from its network breadcrumbs.
+
+
+---
+
+## Release health
+
+### Sessions (used by the browser SDK)
+`POST /api/ingest/sessions?project=<id>&key=<publicKey>` with body `{ "sessions": [ { "sid": "<uuid>", "status": "started|errored|crashed", "release": "1.4.0", "environment": "production", "did": "<user hash>" } ] }`.
+- Returns `202 { accepted, duplicates }`.
+- Duplicate `(sid, status)` pairs are ignored. Sessions do not count against the event quota.
+
+### Releases (JWT, project owner)
+- `GET /api/projects/:projectId/releases?environment=` returns the releases newest-first. Each one has:
+  - `started`, `errored`, `crashed`
+  - `crashFreeRate` = 1 − crashed / started
+  - `erroredRate`, `errorsPerSession`, `errorEvents`
+  - `newIssues`, `regressedIssues`
+  - `users` (approximate, from a HyperLogLog)
+  - `previous`, `flags[]`, `isRegression`
+- Flags compare a release with the one released before it. Rate-based flags need at least 20 sessions on both sides.
+  - `crash_free_drop`: crash-free % fell by at least 2 percentage points.
+  - `error_rate_up`: errors per session rose by at least 50%.
+  - `error_events_up`: when there's no session data, error events at least doubled.
+  - `regressions`: resolved issues came back in this release.
+  - `new_issues`: issues first seen in this release.
+- `GET /api/projects/:projectId/releases/compare?a=1.0.0&b=1.1.0` returns `{ a, b, delta, newInB, regressedInB }`.
+- `GET /api/projects/:projectId/releases/:release/issues` returns `{ newIssues, regressed }`.
+
+### Issue priority
+`sort=priority` on the issues list. Priority is calculated as:
+
+```
+priority = 10·log10(1 + events) + 20·log10(1 + users) + 25·e^(−hours since last seen / 24) + 15 (seen in latest release) + 10 (open regression) + 10 fatal / 5 error
+```
+
+The worker recomputes priorities every 10 minutes, because the recency part decays over time.

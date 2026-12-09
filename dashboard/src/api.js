@@ -74,6 +74,12 @@ export const api = {
     rotatePublicKey:  (id)       => request(`/api/projects/${id}/rotate-public-key`, { method: 'POST' }),
   },
 
+  // ── Releases (health, comparison) ───────────────────────────────
+  releases: {
+    list:    (projectId, environment = '') => request(`/api/projects/${projectId}/releases${environment ? `?environment=${encodeURIComponent(environment)}` : ''}`),
+    compare: (projectId, a, b, environment = '') => request(`/api/projects/${projectId}/releases/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}${environment ? `&environment=${encodeURIComponent(environment)}` : ''}`),
+  },
+
   // ── Issues (grouped errors) ─────────────────────────────────────
   issues: {
     list: (projectId, params = {}) => {
