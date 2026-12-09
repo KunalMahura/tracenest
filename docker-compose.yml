@@ -49,6 +49,9 @@ services:
     environment:
       NODE_ENV: development
       SERVICE: api
+      # Alert emails go to Mailpit locally: open http://localhost:8025 to read them
+      SMTP_URL: smtp://mailpit:1025
+      DASHBOARD_URL: http://localhost:5173
     depends_on:
       mongo:
         condition: service_healthy
@@ -75,6 +78,8 @@ services:
     environment:
       NODE_ENV: development
       SERVICE: worker
+      SMTP_URL: smtp://mailpit:1025
+      DASHBOARD_URL: http://localhost:5173
     depends_on:
       mongo:
         condition: service_healthy
@@ -97,6 +102,34 @@ services:
       - "5173:5173"
     environment:
       - VITE_API_URL=http://localhost:3000
+    depends_on:
+      - api
+
+  # ── Mailpit: local SMTP inbox for alert emails (dev only) ───────────
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: tracenest-mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"   # web inbox
+      - "1025:1025"   # SMTP
+
+  # ── Demo app with the Bug Lab (http://localhost:4000/bugs.html) ──────
+  # Needs TRACENEST_API_KEY, TRACENEST_PROJECT_ID and TRACENEST_DSN in demo-app/.env
+  # (create a project in the dashboard first). Start with: docker compose --profile demo up
+  demo:
+    build:
+      context: .
+      dockerfile: demo-app/Dockerfile
+    container_name: tracenest-demo
+    profiles: ["demo"]
+    ports:
+      - "4000:4000"
+    env_file:
+      - path: demo-app/.env
+        required: false
+    environment:
+      TRACENEST_HOST: http://api:3000
     depends_on:
       - api
 

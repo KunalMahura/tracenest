@@ -20,7 +20,10 @@ require('dotenv').config();
 const express = require('express');
 const http    = require('http');
 const path    = require('path');
+const fs      = require('fs');
 const { tracenest, createClient } = require('../sdk/index.js');
+// Error monitoring (SDK 1.2): grouped issues, release health, trace correlation
+const TraceNestErrors = require('../sdk/src/node');
 
 const app  = express();
 const PORT = process.env.DEMO_PORT || 4000;
@@ -35,7 +38,14 @@ if (!API_KEY || !PROJECT_ID) {
   process.exit(1);
 }
 
+// ── Error monitoring (optional: needs TRACENEST_DSN from Projects → Show error monitoring)
+const DSN          = process.env.TRACENEST_DSN || '';
+const BROWSER_DSN  = process.env.TRACENEST_BROWSER_DSN || DSN; // in Docker the browser reaches the API on localhost, the server on "api"
+const RELEASE      = process.env.DEMO_RELEASE || 'demo@1.0.0';
+if (DSN) TraceNestErrors.init({ dsn: DSN, release: RELEASE, environment: 'demo' });
+
 // ── Wire up TraceNest SDK middleware ──────────────────────────────
+// (it also continues the browser's W3C trace, so every log below carries the trace id)
 app.use(tracenest({
   apiKey:    API_KEY,
   projectId: PROJECT_ID,
@@ -192,12 +202,52 @@ app.get('/admin/report', (req, res) => {
   res.status(403).json({ error: 'Access denied — admin token required' });
 });
 
+// ── Bug Lab (Phase 7 demo): deliberate bugs to show the full flow ──
+// Browser config + SDK bundle for /bugs.html
+app.get('/tracenest-config.js', (req, res) => {
+  res.type('application/javascript').send(
+    `window.TRACENEST_CONFIG = ${JSON.stringify({ dsn: BROWSER_DSN, release: RELEASE, environment: 'demo' })};`
+  );
+});
+app.get('/tracenest.min.js', (req, res) => {
+  const bundle = path.join(__dirname, '../sdk/dist/tracenest.min.js');
+  if (!fs.existsSync(bundle)) return res.status(404).type('text/plain').send('Run "npm install && npm run build" in sdk/ first');
+  res.sendFile(bundle);
+});
+
+// "Failed API call": the payment provider is down → 502
+app.post('/api/bugs/payment', async (req, res) => {
+  tnClient.info('Charging card via payment provider', { orderId: 'ord_' + randInt(1000, 9999) });
+  await delay(randInt(50, 150));
+  tnClient.error('Payment provider timeout after 3 retries', { provider: 'paystub', attempts: 3 });
+  res.status(502).json({ error: 'Payment provider unavailable' });
+});
+
+// "Backend 500": a real exception in a route → Express error handler → Node SDK
+app.get('/api/bugs/crash', async (req, res, next) => {
+  try {
+    tnClient.info('Loading order summary');
+    const order = await Promise.resolve(undefined); // simulates a DB lookup returning nothing
+    res.json({ total: order.items.length });         // TypeError: Cannot read properties of undefined
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Slow endpoint for the "request timeout" button
+app.get('/api/bugs/slow', async (req, res) => {
+  await delay(4000);
+  res.json({ ok: true });
+});
+
 // ── 404 handler ────────────────────────────────────────────────────
 app.use((req, res) => {
   res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
 });
 
 // ── Error handler ──────────────────────────────────────────────────
+// Error monitoring first: records a grouped issue with stack + trace id, then calls next(err)
+app.use(TraceNestErrors.expressErrorHandler());
 app.use((err, req, res, next) => {
   tnClient.error(`Unhandled Express error: ${err.message}`, {
     stack: err.stack,

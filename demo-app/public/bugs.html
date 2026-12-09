@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bug Lab · TraceNest demo</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .lab { max-width: 760px; margin: 40px auto; padding: 0 20px; font-family: system-ui, sans-serif; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 20px; }
+    .bug { border: 1px solid #ccc; border-radius: 10px; padding: 14px; background: #fff; }
+    .bug h3 { margin: 0 0 6px; font-size: 15px; }
+    .bug p { margin: 0 0 10px; font-size: 12px; color: #555; }
+    .bug button { cursor: pointer; padding: 6px 12px; border-radius: 6px; border: 1px solid #e73213; background: #e73213; color: #fff; font-weight: 600; }
+    #log { margin-top: 20px; font-family: ui-monospace, monospace; font-size: 12px; background: #111; color: #eee; padding: 12px; border-radius: 8px; min-height: 80px; white-space: pre-wrap; }
+    .warn { background: #fff4e5; border: 1px solid #f5a623; padding: 10px; border-radius: 8px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main class="lab">
+    <a href="/">← College Results Portal</a>
+    <h1>Bug Lab</h1>
+    <p>Each button triggers a real bug. The TraceNest SDK captures it, the API groups it into an <b>Issue</b>,
+       alert rules email the project owner, and the issue page links the browser error to the backend logs of the
+       same request (trace id).</p>
+    <div id="nodsn" class="warn" hidden>Set <code>TRACENEST_DSN</code> for the demo app (Projects → Show error monitoring) and restart it.</div>
+    <div class="grid">
+      <div class="bug"><h3>1. JavaScript error</h3><p>TypeError in a click handler → <code>window.onerror</code> (crashed session)</p><button id="b-js">Throw</button></div>
+      <div class="bug"><h3>2. Failed API call</h3><p>POST /api/bugs/payment → 502, captured by the fetch hook with a trace id</p><button id="b-api">Pay</button></div>
+      <div class="bug"><h3>3. Unhandled rejection</h3><p>A promise rejects and nobody catches it</p><button id="b-rej">Reject</button></div>
+      <div class="bug"><h3>4. Backend 500</h3><p>The route throws → Node SDK + browser both report; same trace</p><button id="b-500">Crash server</button></div>
+      <div class="bug"><h3>5. Request timeout</h3><p>fetch aborted after 1 s (slow endpoint)</p><button id="b-timeout">Wait</button></div>
+      <div class="bug"><h3>6. console.error</h3><p>Handled error logged by the app</p><button id="b-console">Log</button></div>
+    </div>
+    <div id="log">Ready.</div>
+  </main>
+  <script src="/tracenest-config.js"></script>
+  <script src="/tracenest.min.js"></script>
+  <script src="/bugs.js"></script>
+</body>
+</html>
