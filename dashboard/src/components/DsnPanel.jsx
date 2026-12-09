@@ -11,13 +11,14 @@ export default function DsnPanel({ projectId }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState(null);
   const [origins, setOrigins] = useState('');
+  const [repo, setRepo] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open || data) return;
     api.projects.dsn(projectId)
-      .then((d) => { setData(d); setOrigins((d.allowedOrigins || []).join('\n')); })
+      .then((d) => { setData(d); setOrigins((d.allowedOrigins || []).join('\n')); setRepo(d.githubRepo || ''); })
       .catch((e) => setMsg(e.message));
   }, [open, data, projectId]);
 
@@ -25,7 +26,7 @@ export default function DsnPanel({ projectId }) {
     setBusy(true); setMsg('');
     try {
       const list = origins.split(/[\n,]/).map((o) => o.trim()).filter(Boolean);
-      const d = await api.projects.updateSettings(projectId, { allowedOrigins: list });
+      const d = await api.projects.updateSettings(projectId, { allowedOrigins: list, githubRepo: repo.trim() });
       setData((prev) => ({ ...prev, dsn: d.dsn, allowedOrigins: d.project.allowedOrigins }));
       setMsg('Saved');
     } catch (e) { setMsg(e.message); }
@@ -68,9 +69,13 @@ export default function DsnPanel({ projectId }) {
                   </p>
                 )}
               </div>
+              <div>
+                <label className="block text-[11px] text-ink-500 font-semibold mb-1">GitHub repo for suspect commits (optional, needs GITHUB_TOKEN on the server)</label>
+                <input className="input font-mono text-[11px]" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="owner/repo" />
+              </div>
               <div className="flex items-center gap-2 justify-end">
                 {msg && <span className="text-[11px] text-ink-500">{msg}</span>}
-                <button type="button" disabled={busy} onClick={save} className="btn-primary text-xs disabled:opacity-60">{busy ? 'Saving…' : 'Save origins'}</button>
+                <button type="button" disabled={busy} onClick={save} className="btn-primary text-xs disabled:opacity-60">{busy ? 'Saving…' : 'Save settings'}</button>
               </div>
             </>
           )}

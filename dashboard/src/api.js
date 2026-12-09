@@ -90,6 +90,8 @@ export const api = {
     events: (projectId, issueId, limit = 20) => request(`/api/projects/${projectId}/issues/${issueId}/events?limit=${limit}`),
     update: (projectId, issueId, data)   => request(`/api/projects/${projectId}/issues/${issueId}`, { method: 'PATCH', body: JSON.stringify(data) }),
     relatedLogs: (projectId, issueId)    => request(`/api/projects/${projectId}/issues/${issueId}/related-logs`),
+    analysis:    (projectId, issueId)    => request(`/api/projects/${projectId}/issues/${issueId}/analysis`),
+    analyze:     (projectId, issueId, refresh = false) => request(`/api/projects/${projectId}/issues/${issueId}/analyze${refresh ? '?refresh=1' : ''}`, { method: 'POST' }),
   },
 
   // ── Logs ────────────────────────────────────────────────────────

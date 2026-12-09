@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, EyeOff, RotateCcw, MousePointerClick, Navigation, Globe, Terminal, Link2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, EyeOff, RotateCcw, MousePointerClick, Navigation, Globe, Terminal, Link2, Sparkles, GitCommit } from 'lucide-react';
 import { api } from '../api';
 import { timeAgo } from '../lib/time';
 import { LevelDot } from './IssuesPage';
@@ -82,6 +82,68 @@ function RelatedLogs({ data }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * Phase 6: AI root-cause analysis (Claude). Runs only when the user clicks,
+ * because each run costs money; the result is cached per issue fingerprint.
+ */
+function AiPanel({ projectId, issueId }) {
+  const [state, setState] = useState({ loading: true });
+  useEffect(() => {
+    api.issues.analysis(projectId, issueId)
+      .then((d) => setState({ analysis: d.analysis, configured: d.configured }))
+      .catch((e) => setState({ error: e.message }));
+  }, [projectId, issueId]);
+
+  const run = async (refresh) => {
+    setState((s) => ({ ...s, running: true, error: '' }));
+    try {
+      const d = await api.issues.analyze(projectId, issueId, refresh);
+      setState((s) => ({ ...s, running: false, analysis: d.analysis }));
+    } catch (e) { setState((s) => ({ ...s, running: false, error: e.message })); }
+  };
+
+  const a = state.analysis;
+  const r = a && a.result;
+  return (
+    <section className="card space-y-3 border-teal-300">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xs font-bold text-ink uppercase tracking-wide inline-flex items-center gap-1.5"><Sparkles size={13} /> AI root cause</h2>
+        {state.configured !== false && (
+          <button type="button" disabled={state.running} onClick={() => run(Boolean(a))} className="btn-primary text-[11px] disabled:opacity-60">
+            {state.running ? 'Analyzing…' : a ? 'Re-analyze' : 'Analyze with AI'}
+          </button>
+        )}
+      </div>
+      {state.configured === false && !a && <p className="text-xs text-ink-500">Not configured on this server. Set <code className="font-mono">ANTHROPIC_API_KEY</code> on the API to enable it.</p>}
+      {state.error && <p className="text-xs text-vermilion-700">{state.error}</p>}
+      {r && (
+        <div className="space-y-2 text-xs text-ink-800">
+          <p className="font-semibold text-ink">{r.summary}</p>
+          <div><p className="text-[10px] uppercase font-bold text-ink-500">Likely cause</p><p className="whitespace-pre-wrap">{r.likely_cause}</p></div>
+          <div><p className="text-[10px] uppercase font-bold text-ink-500">Suggested fix</p><p className="whitespace-pre-wrap font-mono text-[11px] bg-cream-100 rounded p-2">{r.suggested_fix}</p></div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] uppercase font-bold text-ink-500">Confidence</span>
+            <div className="flex-1 h-1.5 bg-cream-300 rounded"><div className="h-1.5 rounded bg-teal-600" style={{ width: `${Math.round(r.confidence * 100)}%` }} /></div>
+            <span className="font-mono">{Math.round(r.confidence * 100)}%</span>
+          </div>
+          {r.evidence && r.evidence.length > 0 && <ul className="list-disc pl-4 text-[11px] text-ink-600">{r.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul>}
+          {a.suspectCommits && a.suspectCommits.length > 0 && (
+            <div>
+              <p className="text-[10px] uppercase font-bold text-ink-500">Suspect commits</p>
+              {a.suspectCommits.map((c) => (
+                <a key={c.sha} href={c.url} target="_blank" rel="noreferrer" className="flex gap-2 text-[11px] py-0.5 hover:underline">
+                  <GitCommit size={12} className="shrink-0 mt-0.5" /><span className="font-mono">{c.shortSha}</span><span className="truncate">{c.message}</span><span className="text-ink-500 shrink-0">{c.author}</span>
+                </a>
+              ))}
+            </div>
+          )}
+          <p className="text-[10px] text-ink-400">{a.model} · {a.createdAt ? timeAgo(a.createdAt) : ''} · AI output can be wrong; verify before changing code.</p>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -203,6 +265,7 @@ export default function IssueDetailPage() {
         </div>
 
         <div className="space-y-5">
+          <AiPanel projectId={project._id} issueId={issueId} />
           <section className="card space-y-2">
             <h2 className="text-xs font-bold text-ink uppercase tracking-wide">Latest event</h2>
             <KV obj={{
