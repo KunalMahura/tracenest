@@ -59,11 +59,26 @@ const env = {
   // ── Quotas ───────────────────────────────────────────────────────
   DEFAULT_DAILY_LOG_QUOTA: int('DEFAULT_DAILY_LOG_QUOTA', 10000),
   MAX_PROJECTS_PER_USER:   int('MAX_PROJECTS_PER_USER', 5),
+  DEFAULT_DAILY_EVENT_QUOTA: int('DEFAULT_DAILY_EVENT_QUOTA', 5000), // error events, counted separately from logs
 
   // ── Data retention & worker ──────────────────────────────────────
   LOG_TTL_DAYS:       int('LOG_TTL_DAYS', 30),
   WORKER_BATCH_SIZE:  int('WORKER_BATCH_SIZE', 100),
   WORKER_CONCURRENCY: int('WORKER_CONCURRENCY', 5),
+
+  // ── Error monitoring (Phase 2) ───────────────────────────────────
+  // Public base URL of this API, used to build DSNs shown in the dashboard.
+  // Falls back to the request's own host when empty.
+  PUBLIC_API_URL:       (process.env.PUBLIC_API_URL || '').replace(/\/$/, ''),
+  EVENT_TTL_DAYS:       int('EVENT_TTL_DAYS', 30),       // raw events; issues are kept
+  SOURCEMAP_TTL_DAYS:   int('SOURCEMAP_TTL_DAYS', 90),
+  MAX_EVENT_PAYLOAD_KB: int('MAX_EVENT_PAYLOAD_KB', 200), // per POST /api/ingest/events request
+  MAX_EVENTS_PER_REQUEST: int('MAX_EVENTS_PER_REQUEST', 100),
+  DEDUPE_TTL_SEC:       int('DEDUPE_TTL_SEC', 24 * 60 * 60),
+  // 'bullmq' (default, Redis-backed, survives restarts) or 'memory' (tests / single process)
+  EVENT_QUEUE:          process.env.EVENT_QUEUE || 'bullmq',
+  // 'mongo' (default) or 'memory' (tests)
+  STORAGE:              process.env.STORAGE || 'mongo',
 
   // ── Misc ─────────────────────────────────────────────────────────
   STARTUP_TIMEOUT_MS: int('STARTUP_TIMEOUT_MS', 15000),

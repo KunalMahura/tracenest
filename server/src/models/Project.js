@@ -4,6 +4,11 @@ const mongoose = require('mongoose');
 const crypto = require('crypto');
 const env = require('../config/env');
 
+/** pk_ + 32 hex chars. Public (see publicKey below). */
+function generatePublicKey() {
+  return `pk_${crypto.randomBytes(16).toString('hex')}`;
+}
+
 const projectSchema = new mongoose.Schema(
   {
     userId: {
@@ -24,12 +29,34 @@ const projectSchema = new mongoose.Schema(
 
     isActive: { type: Boolean, default: true },
 
+    // ── Error monitoring (DSN) ─────────────────────────────────────
+    // PUBLIC key used in the DSN (https://<publicKey>@host/<projectId>).
+    // Unlike apiKey it ships in browser bundles, so it can only submit events,
+    // and only from allowedOrigins. Stored in plain text on purpose: it is
+    // not a secret, and the dashboard must be able to show the DSN again.
+    publicKey: {
+      type: String,
+      unique: true,
+      sparse: true, // old projects get one from scripts/migrate-phase2.js or lazily
+      default: () => generatePublicKey(),
+    },
+    // Origins allowed to send browser events, e.g. ["https://shop.example.com"].
+    // Empty = any origin (like a fresh Sentry project); the dashboard warns about it.
+    // "*.example.com" matches any subdomain.
+    allowedOrigins: { type: [String], default: [] },
+
     // Max logs this project may ingest per UTC day. Today's count lives in
     // Redis (see services/quota.service.js) and resets automatically at midnight.
     dailyLogQuota: {
       type: Number,
       min: 0,
       default: () => env.DEFAULT_DAILY_LOG_QUOTA,
+    },
+    // Max error events per UTC day (separate counter from logs).
+    dailyEventQuota: {
+      type: Number,
+      min: 0,
+      default: () => env.DEFAULT_DAILY_EVENT_QUOTA,
     },
   },
   { timestamps: true }
@@ -68,6 +95,30 @@ projectSchema.statics.generateApiKey = function () {
 projectSchema.statics.findByApiKey = function (rawKey) {
   const hash = crypto.createHash('sha256').update(rawKey).digest('hex');
   return this.findOne({ apiKeyHash: hash, isActive: true });
+};
+
+projectSchema.statics.generatePublicKey = generatePublicKey;
+
+/**
+ * Is a browser Origin allowed to send events for this project?
+ * Requests without an Origin header (servers, curl, Node SDK) are allowed;
+ * the origin check only protects against other websites reusing a public DSN.
+ */
+projectSchema.statics.isOriginAllowed = function (allowedOrigins, origin) {
+  if (!origin || !allowedOrigins || allowedOrigins.length === 0) return true;
+  const o = String(origin).toLowerCase().replace(/\/$/, '');
+  return allowedOrigins.some((pattern) => {
+    const p = String(pattern).toLowerCase().trim().replace(/\/$/, '');
+    if (p === '*' || p === o) return true;
+    // "https://*.example.com" or "*.example.com"
+    const m = p.match(/^(?:(https?):\/\/)?\*\.(.+)$/);
+    if (!m) return false;
+    const [, scheme, base] = m;
+    let u;
+    try { u = new URL(o); } catch (_) { return false; }
+    if (scheme && u.protocol !== scheme + ':') return false;
+    return u.hostname === base || u.hostname.endsWith('.' + base);
+  });
 };
 
 module.exports = mongoose.model('Project', projectSchema);
