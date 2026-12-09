@@ -207,6 +207,10 @@ TraceNest.captureMessage('Payment provider slow', 'warning');
 TraceNest.captureException(err, { fingerprint: ['payment-timeout'] }); // custom grouping
 ```
 
+### Release health (sessions)
+
+When `release` is set, the browser SDK reports one **session** per page load: `started`, then `errored` on the first error and `crashed` on the first unhandled error. Each state is sent at most once, and sessions are never sampled. The Releases page uses them to show **crash-free sessions %**, errors per session, users and new issues for each version, and it flags a release that got worse than the one before it. To turn this off, set `autoSessionTracking: false`.
+
 ### Privacy (PII scrubbing)
 
 Every event is scrubbed **before it leaves the app**:

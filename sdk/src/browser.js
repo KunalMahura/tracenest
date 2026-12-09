@@ -18,6 +18,8 @@
  */
 
 const { ErrorClient, VERSION } = require('./core/client');
+const { Transport } = require('./core/transport');
+const { uuid4 } = require('./core/util');
 const { scrubString } = require('./core/scrub');
 const { newTraceparent, shouldPropagate } = require('./core/trace');
 
@@ -288,11 +290,52 @@ function installBreadcrumbs() {
   }
 }
 
+// ── Sessions (release health) ──────────────────────────────────────
+//
+// One session = one page load. We report state CHANGES only, each at most once:
+//   started  when init() runs
+//   errored  on the first error of any kind
+//   crashed  on the first UNHANDLED error (window.onerror / unhandledrejection)
+// The server sums them per release: crash-free sessions % = 1 − crashed / started.
+// Needs `release` (sessions are meaningless without a version to compare).
+
+let session = null;
+let sessionTransport = null;
+
+function sendSession(status) {
+  safe(() => {
+    if (!session || !sessionTransport) return;
+    const o = client.options;
+    const did = client.user && client.user.id_hash;
+    sessionTransport.add({ sid: session.sid, status, release: o.release, environment: o.environment, did, timestamp: new Date().toISOString() });
+  });
+}
+
+function startSession(options) {
+  session = null;
+  if (!options.release || options.autoSessionTracking === false) return;
+  sessionTransport = new Transport(
+    { send: (body) => platform.send(client.dsn.sessionsUrl, body), beacon: (body) => platform.beacon(client.dsn.sessionsUrl, body) },
+    { envelopeKey: 'sessions', batchSize: 10, flushInterval: 1000 }
+  );
+  session = { sid: uuid4(), errored: false, crashed: false };
+  sendSession('started');
+  client.onCapture = (input) => {
+    if (!session || (input.level !== 'error' && input.level !== 'fatal')) return;
+    if (!session.errored) { session.errored = true; sendSession('errored'); }
+    const unhandled = input.mechanism === 'onerror' || input.mechanism === 'unhandledrejection';
+    if (unhandled && !session.crashed) { session.crashed = true; sendSession('crashed'); }
+  };
+}
+
 function installUnloadFlush() {
   if (!g.addEventListener) return;
   // 'pagehide' + 'visibilitychange→hidden' are the events browsers reliably
   // fire when a tab is closed or backgrounded ('unload' is unreliable on mobile).
-  const flush = () => safe(() => { if (client) client.transport.flushBeacon(); });
+  const flush = () => safe(() => {
+    if (client) client.transport.flushBeacon();
+    if (sessionTransport) sessionTransport.flushBeacon();
+  });
   g.addEventListener('pagehide', flush);
   if (g.document) g.document.addEventListener('visibilitychange', () => { if (g.document.visibilityState === 'hidden') flush(); });
 }
@@ -324,6 +367,7 @@ function init(options) {
     }
     safe(installUnloadFlush);
   }
+  safe(() => startSession(options || {}));
   return client;
 }
 

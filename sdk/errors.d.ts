@@ -50,6 +50,8 @@ export interface ErrorOptions {
   tracePropagationTargets?: Array<string | RegExp>;
   /** Default 20. */
   maxBreadcrumbs?: number;
+  /** Browser: report sessions (started/errored/crashed) for release health. Default true; needs `release`. */
+  autoSessionTracking?: boolean;
   /** Set false to install no automatic hooks (manual capture only). */
   autoCapture?: boolean;
   /** Set false to make the SDK a no-op. */

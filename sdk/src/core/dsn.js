@@ -37,6 +37,8 @@ function parseDsn(dsn) {
     // cannot set headers. It is public, so that is safe.
     ingestUrl: base + '/api/ingest/events?project=' + encodeURIComponent(projectId) +
                '&key=' + encodeURIComponent(publicKey),
+    sessionsUrl: base + '/api/ingest/sessions?project=' + encodeURIComponent(projectId) +
+               '&key=' + encodeURIComponent(publicKey),
   };
 }
 

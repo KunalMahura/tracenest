@@ -16,6 +16,8 @@
   - Node: `requestHandler()` continues the incoming trace using AsyncLocalStorage, and errors carry its `trace_id`.
   - The 1.x `tracenest()` middleware and `wrap()` now stamp `traceId` on request logs and on any log written while handling the request. No code changes are needed.
 
+- **Release health:** browser session tracking (`autoSessionTracking`, on by default when `release` is set). It sends `started`, `errored` and `crashed` updates to `/api/ingest/sessions`.
+
 ### Deprecated (still works; removal planned for 2.0)
 - `flushEvery`: use `flushInterval`.
 - `client.errorHandler()` for error tracking: use `expressErrorHandler()`. It creates grouped Issues instead of an error-level log line.

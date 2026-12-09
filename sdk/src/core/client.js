@@ -82,6 +82,8 @@ class ErrorClient {
     if (!this.enabled || this._capturing) return undefined;
     this._capturing = true;
     try {
+      // Session health sees EVERY error, before sampling, so crash-free % stays accurate.
+      if (this.onCapture) { try { this.onCapture(input); } catch (_) { /* ignore */ } }
       if (Math.random() >= this.sampleRate) return undefined;
 
       const ctx = this.platform.context() || {};

@@ -167,9 +167,10 @@ test('pagehide flushes the queue with sendBeacon', () => {
   beacons.length = 0;
   TraceNest.captureMessage('leaving');
   win.dispatch('pagehide', {});
-  assert.strictEqual(beacons.length, 1);
-  assert.strictEqual(beacons[0].url, 'https://api.tracenest.dev/api/ingest/events?project=proj1&key=pk_test');
-  assert.strictEqual(JSON.parse(beacons[0].body).events[0].message, 'leaving');
+  const eventBeacons = beacons.filter((b) => b.url.includes('/api/ingest/events'));
+  assert.strictEqual(eventBeacons.length, 1);
+  assert.strictEqual(eventBeacons[0].url, 'https://api.tracenest.dev/api/ingest/events?project=proj1&key=pk_test');
+  assert.strictEqual(JSON.parse(eventBeacons[0].body).events[0].message, 'leaving');
   assert.strictEqual(queue().length, 0);
 });
 
@@ -199,4 +200,28 @@ test('user agent parsing covers common browsers', () => {
   assert.strictEqual(p('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_1) Version/17.1 Safari/605.1.15').os.version, '14.1');
   assert.deepStrictEqual(p('Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) Version/17.2 Mobile Safari/604.1').os, { name: 'iOS', version: '17.2' });
   assert.strictEqual(p('Mozilla/5.0 (Android 14; Mobile; rv:121.0) Gecko/121.0 Firefox/121.0').browser.name, 'Firefox');
+});
+
+test('sessions: started once, errored on first error, crashed once on an unhandled error', () => {
+  TraceNest.init({ dsn: DSN, release: '5.0.0', environment: 'production', transport: { flushInterval: 1e9 } });
+  const c = TraceNest.getClient();
+  c.sampleRate = 0; // sessions must count errors even when events are sampled out
+  // the session transport is module-private: read what it queued through a beacon flush
+  beacons.length = 0;
+  win.console.error('handled problem');           // → errored
+  win.dispatch('error', { error: new Error('boom'), message: 'boom' }); // → crashed
+  win.dispatch('error', { error: new Error('boom2'), message: 'boom2' }); // no new state
+  win.dispatch('pagehide', {});
+  const sess = beacons.filter((b) => b.url.includes('/api/ingest/sessions')).flatMap((b) => JSON.parse(b.body).sessions);
+  assert.deepStrictEqual(sess.map((s) => s.status), ['started', 'errored', 'crashed']);
+  assert.ok(sess.every((s) => s.sid === sess[0].sid && s.release === '5.0.0' && s.environment === 'production'));
+  assert.strictEqual(c.transport.queue.length, 0, 'events were sampled out, sessions still counted');
+});
+
+test('sessions: no release → no sessions', () => {
+  TraceNest.init({ dsn: DSN, transport: { flushInterval: 1e9 } });
+  beacons.length = 0;
+  win.dispatch('error', { error: new Error('x'), message: 'x' });
+  win.dispatch('pagehide', {});
+  assert.strictEqual(beacons.filter((b) => b.url.includes('/sessions')).length, 0);
 });

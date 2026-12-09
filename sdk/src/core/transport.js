@@ -17,7 +17,8 @@
  *   - Never throws or rejects.
  */
 
-const DEFAULTS = { batchSize: 20, flushInterval: 2000, maxQueue: 100, maxBackoff: 60000, baseBackoff: 1000 };
+// envelopeKey: the body is { [envelopeKey]: [...] } ("events", or "sessions" for release health)
+const DEFAULTS = { batchSize: 20, flushInterval: 2000, maxQueue: 100, maxBackoff: 60000, baseBackoff: 1000, envelopeKey: 'events' };
 
 class Transport {
   /**
@@ -61,7 +62,7 @@ class Transport {
 
     const batch = this.queue.splice(0, this.o.batchSize);
     let p;
-    try { p = Promise.resolve(this.p.send(JSON.stringify({ events: batch }))); }
+    try { p = Promise.resolve(this.p.send(JSON.stringify({ [this.o.envelopeKey]: batch }))); }
     catch (err) { p = Promise.reject(err); }
 
     this.inflight = p
@@ -95,7 +96,7 @@ class Transport {
     if (!this.p.beacon || this.queue.length === 0) return;
     while (this.queue.length) {
       const batch = this.queue.splice(0, this.o.batchSize);
-      try { this.p.beacon(JSON.stringify({ events: batch })); } catch (_) { /* nothing we can do */ }
+      try { this.p.beacon(JSON.stringify({ [this.o.envelopeKey]: batch })); } catch (_) { /* nothing we can do */ }
     }
   }
 
