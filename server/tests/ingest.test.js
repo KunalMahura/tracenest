@@ -2,7 +2,7 @@
 
 const request = require('supertest');
 const app = require('../src/app');
-const { setupTestDB, clearTestCollections, teardownTestDB } = require('./helpers');
+const { setupTestDB, teardownTestDB } = require('./helpers');
 const Project = require('../src/models/Project');
 
 let apiKey;

@@ -242,7 +242,7 @@ function createMemoryStore() {
     async listSourceMaps(projectId, release) {
       return [...sourceMaps.values()]
         .filter((d) => String(d.projectId) === String(projectId) && d.release === release)
-        .map(({ gz, ...meta }) => meta);
+        .map(({ gz: _gz, ...meta }) => meta);
     },
   };
 }

@@ -6,6 +6,7 @@
  * atomic upsert, regression via conditional update, HyperLogLog user count,
  * DSN endpoints and the lazy public-key backfill.
  */
+process.env.STORAGE = 'mongo'; // explicit: this file tests the MongoDB store
 process.env.EVENT_QUEUE = 'memory';
 
 const crypto = require('crypto');

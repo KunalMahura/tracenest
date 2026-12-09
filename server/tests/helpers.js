@@ -1,11 +1,8 @@
 'use strict';
 
-const mongoose = require('mongoose');
 const { connectDB } = require('../src/config/db');
 const User = require('../src/models/User');
 const Project = require('../src/models/Project');
-const Log = require('../src/models/Log');
-const Alert = require('../src/models/Alert');
 const AlertRule = require('../src/models/AlertRule');
 
 async function setupTestDB() {

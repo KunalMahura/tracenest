@@ -10,7 +10,6 @@
  */
 
 const Log     = require('../models/Log');
-const logger  = require('../utils/logger');
 
 // ── Time-range helper ──────────────────────────────────────────────
 const RANGE_MAP = {
@@ -79,6 +78,8 @@ async function searchLogs(projectId, opts = {}) {
   };
 
   if (level)      match.level = level;
+  // One request's logs: ignore the time range (a trace is a few seconds long anyway)
+  if (traceId)    { match.traceId = String(traceId); delete match.timestamp; }
   // One request's logs: ignore the time range (a trace is a few seconds long anyway)
   if (traceId)    { match.traceId = String(traceId); delete match.timestamp; }
   if (statusCode) match.statusCode = Number(statusCode);
@@ -257,32 +258,7 @@ async function getLatencyPercentiles(projectId, range = '1h') {
 async function getSlowestEndpoints(projectId, range = '1h', n = 10) {
   const pid = require('mongoose').Types.ObjectId.createFromHexString(String(projectId));
 
-  const [result] = await Log.aggregate([
-    { $match: {
-        projectId: pid,
-        timestamp: resolveTimeRange(range),
-        endpoint:  { $exists: true, $ne: null },
-        durationMs: { $exists: true, $ne: null },
-    }},
-    { $sort: { durationMs: 1 } },
-    { $group: {
-        _id:       '$endpoint',
-        durations: { $push: '$durationMs' },
-        avg:       { $avg: '$durationMs' },
-        requests:  { $sum: 1 },
-    }},
-    { $sort: { avg: -1 } },
-    { $limit: n },
-    { $project: {
-        _id:      0,
-        endpoint: '$_id',
-        avgMs:    { $round: ['$avg', 0] },
-        p95:      { $arrayElemAt: ['$durations', { $floor: { $multiply: [{ $size: '$durations' }, 0.95] } }] },
-        requests: 1,
-    }},
-  ]);
-
-  // Flatten because aggregate returns array
+  // (This aggregation used to run twice, with the first result unused; found by ESLint.)
   const rows = await Log.aggregate([
     { $match: {
         projectId: pid,

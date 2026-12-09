@@ -102,7 +102,7 @@ function issueUrl(issueId) {
 
 /** Rule as sent to webhooks/UI: never includes the webhook secret. */
 function publicRule(rule) {
-  const { webhookSecret, ...rest } = rule.toObject ? rule.toObject() : rule;
+  const { webhookSecret: _secret, ...rest } = rule.toObject ? rule.toObject() : rule;
   return rest;
 }
 

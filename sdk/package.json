@@ -39,7 +39,8 @@
     "build": "node scripts/build.js",
     "size": "node scripts/build.js --check-size",
     "test": "node --test",
-    "prepublishOnly": "npm run build && npm test && node -e \"require('./index.js')\""
+    "prepublishOnly": "npm run build && npm test && node -e \"require('./index.js')\"",
+    "lint": "eslint ."
   },
   "keywords": [
     "apm",
@@ -74,6 +75,9 @@
   "unpkg": "./dist/tracenest.min.js",
   "jsdelivr": "./dist/tracenest.min.js",
   "devDependencies": {
-    "esbuild": "^0.24.0"
+    "@eslint/js": "^9.39.5",
+    "esbuild": "^0.24.0",
+    "eslint": "^9.39.5",
+    "globals": "^15.15.0"
   }
 }

@@ -2,7 +2,7 @@
 
 const request = require('supertest');
 const app = require('../src/app');
-const { setupTestDB, clearTestCollections, teardownTestDB } = require('./helpers');
+const { setupTestDB, teardownTestDB } = require('./helpers');
 
 let token;
 let userEmail = `proj_${Date.now()}@test-tracenest.com`;

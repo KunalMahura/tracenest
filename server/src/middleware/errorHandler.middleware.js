@@ -11,7 +11,7 @@ const logger = require('../utils/logger');
  * Converts any thrown/passed error into a consistent JSON response:
  *   { success: false, error: "...", details?: [...] }
  */
-function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-vars
+function errorHandler(err, req, res, next) {
   // Log the full error with context — stack trace included
   logger.error(`[${req.method} ${req.path}] ${err.message}`);
   if (err.stack) logger.error(err.stack);
