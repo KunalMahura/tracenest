@@ -10,6 +10,9 @@ const {
   deleteProject,
   regenerateApiKey,
   getProjectUsage,
+  getDsn,
+  updateSettings,
+  rotatePublicKey,
 } = require('../controllers/project.controller');
 
 const authMiddleware = require('../middleware/auth.middleware');
@@ -51,5 +54,22 @@ router.delete('/:id', deleteProject);
 
 // POST /api/projects/:id/regenerate-key
 router.post('/:id/regenerate-key', regenerateApiKey);
+
+// ── Error monitoring (DSN) ─────────────────────────────────────────
+router.get('/:id/dsn', getDsn);
+router.post('/:id/rotate-public-key', rotatePublicKey);
+router.patch(
+  '/:id/settings',
+  [
+    body('allowedOrigins').optional().isArray({ max: 50 }).withMessage('allowedOrigins must be an array (max 50)'),
+    body('allowedOrigins.*')
+      .isString()
+      .matches(/^(\*|(https?:\/\/)?(\*\.)?[a-z0-9.-]+(:\d+)?)$/i)
+      .withMessage('Each origin must look like https://shop.example.com, *.example.com or *'),
+    body('dailyEventQuota').optional().isInt({ min: 0, max: 10000000 }).toInt(),
+  ],
+  validate,
+  updateSettings
+);
 
 module.exports = router;

@@ -209,3 +209,48 @@ Requires header: `Authorization: Bearer <JWT>`
 Establishes a persistent Server-Sent Events connection. Emits:
 - `event: log` — Real-time incoming logs.
 - `event: alert` — Fired when an alert rule condition is breached.
+
+
+---
+
+## Error Monitoring (Issues)
+
+### 1. Ingest error events (used by the SDK)
+`POST /api/ingest/events?project=<projectId>&key=<publicKey>`. No JWT; the public key comes from the project's DSN (`https://<publicKey>@host/<projectId>`).
+
+- Body: `{ "events": [ { "event_id": "<uuid>", "message": "...", "type": "TypeError", "stack": "...", "level": "error", "release": "1.4.0", "environment": "production", "breadcrumbs": [...], "user": { "id_hash": "..." }, "fingerprint": ["optional"] } ] }`
+- Content-Type: `text/plain` or `application/json`. Maximum `MAX_EVENT_PAYLOAD_KB` (200 KB) and 100 events per request.
+- Responses:
+  - `202 { accepted, duplicates, quota }`
+  - `401`: bad DSN
+  - `403`: origin not allowed
+  - `413`: payload too large
+  - `422`: validation failed
+  - `429`: daily event quota reached (sent with `Retry-After`)
+- Events with an `event_id` already received in the last 24 h are dropped (dedupe).
+
+### 2. Project DSN and allowed origins (JWT)
+- `GET /api/projects/:id/dsn` returns `{ dsn, publicKey, allowedOrigins }`.
+- `PATCH /api/projects/:id/settings` with body `{ "allowedOrigins": ["https://shop.example.com", "*.example.com"], "dailyEventQuota": 5000 }`.
+- `POST /api/projects/:id/rotate-public-key` issues a new DSN. The old one stops working within 30 s.
+
+### 3. Issues (JWT, project owner only)
+- `GET /api/projects/:projectId/issues?status=open|resolved|ignored|all&q=&sort=lastSeen|priority|count|users|firstSeen&release=&page=&limit=`
+- `GET /api/projects/:projectId/issues/:issueId` returns `{ issue, latestEvent }`. The event's `frames[].original` holds the source-mapped position.
+- `GET /api/projects/:projectId/issues/:issueId/events?limit=20`
+- `PATCH /api/projects/:projectId/issues/:issueId` with body `{ "status": "resolved" | "ignored" | "open" }`.
+
+### 4. Source maps (secret API key, for CI)
+- `POST /api/sourcemaps` with header `X-API-Key: tn_…` and body `{ "release": "1.4.0", "file": "assets/index-3f9a.js", "map": <source map JSON> }`. Maximum 20 MB. CLI: `node server/scripts/upload-sourcemaps.js --release 1.4.0 --dir dist`.
+- `GET /api/sourcemaps?release=1.4.0` lists the maps uploaded for that release.
+
+### Grouping (fingerprint)
+`sha1(type | normalized message | top 3 in-app frames as file:function)`.
+- Normalizing the message replaces numbers, UUIDs, hex ids, URLs and emails with placeholders, but keeps the status code in `HTTP 500: …` messages.
+- File paths lose their origin, query string and bundle hash.
+- An SDK `fingerprint` array overrides this; `{{ default }}` expands to the automatic value.
+
+### Retention
+- Raw events: `EVENT_TTL_DAYS` (30).
+- Source maps: `SOURCEMAP_TTL_DAYS` (90).
+- Issues are kept. Run `node scripts/migrate-phase2.js` once after upgrading.
