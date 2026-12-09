@@ -30,7 +30,7 @@ const alertService              = require('../services/alert.service');
 const Monitor                   = require('../models/Monitor');
 const { runMonitorCheck }       = require('../services/monitor.service');
 const { getEventQueue }         = require('../queues/eventQueue');
-const { processEventJob }       = require('../services/eventProcessor');
+const { processEventJob, recomputePriorities } = require('../services/eventProcessor');
 const { registerIssueAlertListener } = require('../services/issueAlert.service');
 
 const { WORKER_BATCH_SIZE, WORKER_CONCURRENCY } = env;
@@ -188,6 +188,13 @@ async function startWorker() {
     logger.warn('EVENT_QUEUE=memory: error events are processed inside the API process, not this worker');
   }
 
+  // Issue priority recompute (recency decays) — every 10 minutes
+  const priorityInterval = setInterval(() => {
+    recomputePriorities()
+      .then((r) => r.changed && logger.info(`[worker] priorities: ${r.changed}/${r.checked} updated`))
+      .catch((err) => logger.error(`[worker] priority recompute failed: ${err.message}`));
+  }, 10 * 60 * 1000);
+
   // Uptime monitor scheduler — first tick right away, then every 30s
   runDueMonitors();
   const monitorInterval = setInterval(runDueMonitors, MONITOR_TICK_MS);
@@ -197,6 +204,7 @@ async function startWorker() {
   const gracefulShutdown = async (signal) => {
     logger.info(`[worker] ${signal} received — closing worker gracefully...`);
     clearInterval(monitorInterval);
+    clearInterval(priorityInterval);
     await worker.close();
     await eventQueue.close();
     await Promise.allSettled([getRedis().quit(), mongoose.connection.close()]);

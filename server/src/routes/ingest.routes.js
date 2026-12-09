@@ -14,7 +14,10 @@ const apiKeyMiddleware = require('../middleware/apiKey.middleware');
 const publicKeyMiddleware = require('../middleware/publicKey.middleware');
 const validate = require('../middleware/validate.middleware');
 const { ingestLimiter } = require('../middleware/rateLimit.middleware');
-const { parseEventsBody, validateEvents, ingestEvents } = require('../controllers/events.controller');
+const {
+  parseEventsBody, validateEvents, ingestEvents,
+  parseSessionsBody, validateSessions, ingestSessions,
+} = require('../controllers/events.controller');
 
 const router = Router();
 
@@ -31,6 +34,18 @@ router.post(
   validateEvents,
   validate,
   ingestEvents
+);
+
+// POST /api/ingest/sessions?project=<id>&key=<publicKey> — session updates for release health (Phase 5)
+router.post(
+  '/sessions',
+  publicKeyMiddleware,
+  ingestLimiter,
+  express.text({ type: () => true, limit: '64kb' }),
+  parseSessionsBody,
+  validateSessions,
+  validate,
+  ingestSessions
 );
 
 // All log ingest routes below are authenticated via the secret X-API-Key header

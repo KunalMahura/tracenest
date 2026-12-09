@@ -112,4 +112,51 @@ async function ingestEvents(req, res, next) {
   }
 }
 
-module.exports = { parseEventsBody, validateEvents, ingestEvents, sanitize };
+// ── Sessions (Phase 5: release health) ─────────────────────────────
+
+/** Body: { sessions: [{ sid, status: 'started'|'errored'|'crashed', release, environment?, did?, timestamp? }] } */
+function parseSessionsBody(req, res, next) {
+  let parsed = req.body;
+  if (typeof parsed === 'string' || Buffer.isBuffer(parsed)) {
+    try { parsed = JSON.parse(String(parsed)); }
+    catch (_) { return res.status(400).json({ success: false, error: 'Body must be JSON' }); }
+  }
+  req.body = Array.isArray(parsed) ? { sessions: parsed } : (parsed || {});
+  next();
+}
+
+const validateSessions = [
+  body('sessions').isArray({ min: 1, max: 100 }).withMessage('sessions must be an array of 1-100 updates'),
+  body('sessions.*.sid').isUUID(),
+  body('sessions.*.status').isIn(['started', 'errored', 'crashed']),
+  body('sessions.*.release').isString().isLength({ min: 1, max: 200 }),
+  body('sessions.*.environment').optional().isString().isLength({ max: 100 }),
+  body('sessions.*.did').optional().isString().isLength({ max: 128 }),
+  body('sessions.*.timestamp').optional().isISO8601(),
+];
+
+/**
+ * POST /api/ingest/sessions
+ * Sessions are tiny and needed for accurate percentages, so they are not
+ * sampled and don't use the event quota (the rate limiter still applies).
+ * Dedupe on (sid, status) keeps retried updates from double counting.
+ */
+async function ingestSessions(req, res, next) {
+  try {
+    const project = req.project;
+    const all = req.body.sessions;
+    const pipe = getRedis().pipeline();
+    all.forEach((s) => pipe.set(`sdedupe:${project._id}:${s.sid}:${s.status}`, '1', 'EX', env.DEDUPE_TTL_SEC, 'NX'));
+    const results = await pipe.exec();
+    const fresh = all.filter((_, i) => results[i][1] === 'OK').map((s) => ({
+      sid: s.sid, status: s.status, release: s.release, environment: s.environment,
+      did: s.did, timestamp: s.timestamp,
+    }));
+    if (fresh.length) await getEventQueue().add({ kind: 'sessions', projectId: String(project._id), sessions: fresh });
+    res.status(202).json({ success: true, data: { accepted: fresh.length, duplicates: all.length - fresh.length } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { parseEventsBody, validateEvents, ingestEvents, sanitize, parseSessionsBody, validateSessions, ingestSessions };

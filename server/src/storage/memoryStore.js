@@ -22,6 +22,9 @@ function createMemoryStore() {
   const alerts = [];
   const deliveries = [];
   const logs = [];
+  const releases = new Map();   // `${projectId}|${version}` → release
+  const health = new Map();     // `${projectId}|${release}|${env}|${hourIso}` → counters
+  const releaseUsers = new Map();
 
   const byFingerprint = (projectId, fp) =>
     [...issues.values()].find((i) => String(i.projectId) === String(projectId) && i.fingerprint === fp);
@@ -170,6 +173,55 @@ function createMemoryStore() {
     async findLogsByTraceIds(projectId, traceIds, { limit = 200 } = {}) {
       return logs.filter((l) => String(l.projectId) === String(projectId) && traceIds.includes(l.traceId))
         .sort((a, b) => a.timestamp - b.timestamp).slice(0, limit);
+    },
+
+    async trackReleaseActivity(projectId, { release, environment = '', inc, userHash, at = new Date() }) {
+      if (!release) return;
+      const { hourBucket } = require('../services/releaseHealth');
+      const hk = `${projectId}|${release}|${environment}|${hourBucket(at).toISOString()}`;
+      const h = health.get(hk) || { projectId: String(projectId), release, environment, started: 0, errored: 0, crashed: 0, errorEvents: 0, newIssues: 0 };
+      for (const [k, v] of Object.entries(inc)) h[k] = (h[k] || 0) + v;
+      health.set(hk, h);
+      const rk = `${projectId}|${release}`;
+      const r = releases.get(rk) || { projectId: String(projectId), version: release, firstSeen: at, lastSeen: at, environments: [], users: 0 };
+      if (at > r.lastSeen) r.lastSeen = at;
+      if (environment && !r.environments.includes(environment)) r.environments.push(environment);
+      if (userHash) {
+        if (!releaseUsers.has(rk)) releaseUsers.set(rk, new Set());
+        releaseUsers.get(rk).add(userHash);
+        r.users = releaseUsers.get(rk).size;
+      }
+      releases.set(rk, r);
+    },
+    async getLatestRelease(projectId) {
+      const list = [...releases.values()].filter((r) => r.projectId === String(projectId)).sort((a, b) => b.firstSeen - a.firstSeen);
+      return list[0] ? list[0].version : null;
+    },
+    async listReleaseStats(projectId, { environment, limit = 30 } = {}) {
+      const list = [...releases.values()].filter((r) => r.projectId === String(projectId)).sort((a, b) => b.firstSeen - a.firstSeen).slice(0, limit);
+      return list.map((r) => {
+        const sums = { started: 0, errored: 0, crashed: 0, errorEvents: 0, newIssues: 0 };
+        for (const h of health.values()) {
+          if (h.projectId !== String(projectId) || h.release !== r.version || (environment && h.environment !== environment)) continue;
+          for (const k of Object.keys(sums)) sums[k] += h[k] || 0;
+        }
+        const regressedIssues = [...issues.values()].filter((i) => String(i.projectId) === String(projectId) && i.lastRelease === r.version && i.regressedAt && i.status === 'open').length;
+        return { release: r.version, firstSeen: r.firstSeen, lastSeen: r.lastSeen, environments: r.environments, users: r.users, ...sums, regressedIssues };
+      });
+    },
+    async listReleaseIssues(projectId, release) {
+      const mine = [...issues.values()].filter((i) => String(i.projectId) === String(projectId));
+      return {
+        newIssues: mine.filter((i) => i.firstRelease === release),
+        regressed: mine.filter((i) => i.lastRelease === release && i.regressedAt && i.status === 'open'),
+      };
+    },
+    async updateIssuePriority(issueId, priority) {
+      const i = issues.get(String(issueId));
+      if (i) i.priority = priority;
+    },
+    async listActiveIssues() {
+      return [...issues.values()].filter((i) => i.status === 'open');
     },
 
     async markIssueAlerted(issueId) {

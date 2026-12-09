@@ -9,6 +9,9 @@ const User      = require('../models/User');
 const AlertRule = require('../models/AlertRule');
 const Alert     = require('../models/Alert');
 const Log       = require('../models/Log');
+const Release   = require('../models/Release');
+const ReleaseHealth = require('../models/ReleaseHealth');
+const { hourBucket } = require('../services/releaseHealth');
 const AlertDelivery = require('../models/AlertDelivery');
 const { getRedis } = require('../config/redis');
 const { escapeRegex } = require('./index');
@@ -194,6 +197,84 @@ function createMongoStore() {
       return Log.find({ projectId, traceId: { $in: traceIds } })
         .sort({ timestamp: 1 }).limit(limit)
         .select('timestamp level message method endpoint statusCode durationMs traceId meta stack').lean();
+    },
+
+    // ── Release health (Phase 5) ────────────────────────────────────
+    /**
+     * Counts activity for a release: one $inc on the hour's counter doc, plus
+     * the Release record (first/last seen) and a HyperLogLog of distinct users.
+     * @param {{ release, environment?, inc: object, userHash?, at? }} a
+     */
+    async trackReleaseActivity(projectId, { release, environment = '', inc, userHash, at = new Date() }) {
+      if (!release) return;
+      const hour = hourBucket(at);
+      await ReleaseHealth.updateOne(
+        { projectId, release, environment, hour },
+        { $inc: inc, $setOnInsert: { expiresAt: new Date(hour.getTime() + 90 * 24 * 3600 * 1000) } },
+        { upsert: true }
+      );
+      const update = { $setOnInsert: { firstSeen: at }, $max: { lastSeen: at } };
+      if (environment) update.$addToSet = { environments: environment };
+      if (userHash) {
+        const key = `hll:release:${projectId}:${release}`;
+        const [, , [, users]] = await getRedis().multi().pfadd(key, userHash).expire(key, 120 * 24 * 3600).pfcount(key).exec();
+        update.$set = { users };
+      }
+      try {
+        await Release.updateOne({ projectId, version: release }, update, { upsert: true });
+      } catch (err) {
+        if (err.code !== 11000) throw err; // concurrent first insert: the other worker created it
+      }
+    },
+
+    async getLatestRelease(projectId) {
+      const r = await Release.findOne({ projectId }).sort({ firstSeen: -1 }).select('version').lean();
+      return r ? r.version : null;
+    },
+
+    /** Summed counters per release (+ Release metadata). */
+    async listReleaseStats(projectId, { environment, limit = 30 } = {}) {
+      const releases = await Release.find({ projectId }).sort({ firstSeen: -1 }).limit(limit).lean();
+      if (!releases.length) return [];
+      const match = { projectId: new mongoose.Types.ObjectId(String(projectId)), release: { $in: releases.map((r) => r.version) } };
+      if (environment) match.environment = environment;
+      const sums = await ReleaseHealth.aggregate([
+        { $match: match },
+        { $group: { _id: '$release', started: { $sum: '$started' }, errored: { $sum: '$errored' }, crashed: { $sum: '$crashed' }, errorEvents: { $sum: '$errorEvents' }, newIssues: { $sum: '$newIssues' } } },
+      ]);
+      const regressed = await Issue.aggregate([
+        { $match: { projectId: match.projectId, regressedAt: { $exists: true }, status: 'open', lastRelease: { $in: match.release.$in } } },
+        { $group: { _id: '$lastRelease', n: { $sum: 1 } } },
+      ]);
+      const byRel = Object.fromEntries(sums.map((s) => [s._id, s]));
+      const regByRel = Object.fromEntries(regressed.map((s) => [s._id, s.n]));
+      return releases.map((r) => {
+        const s = byRel[r.version] || {};
+        return {
+          release: r.version, firstSeen: r.firstSeen, lastSeen: r.lastSeen, environments: r.environments, users: r.users || 0,
+          started: s.started || 0, errored: s.errored || 0, crashed: s.crashed || 0, errorEvents: s.errorEvents || 0,
+          newIssues: s.newIssues || 0, regressedIssues: regByRel[r.version] || 0,
+        };
+      });
+    },
+
+    /** Issues first seen in, and issues that regressed in, one release. */
+    async listReleaseIssues(projectId, release, { limit = 50 } = {}) {
+      const [newIssues, regressed] = await Promise.all([
+        Issue.find({ projectId, firstRelease: release }).sort({ count: -1 }).limit(limit).lean(),
+        Issue.find({ projectId, lastRelease: release, regressedAt: { $exists: true }, status: 'open' }).sort({ count: -1 }).limit(limit).lean(),
+      ]);
+      return { newIssues, regressed };
+    },
+
+    async updateIssuePriority(issueId, priority) {
+      await Issue.updateOne({ _id: issueId }, { $set: { priority } });
+    },
+
+    /** Open issues seen in the last 7 days (for periodic priority recompute). */
+    async listActiveIssues({ limit = 5000 } = {}) {
+      return Issue.find({ status: 'open', lastSeen: { $gte: new Date(Date.now() - 7 * 24 * 3600 * 1000) } })
+        .select('projectId count usersAffected lastSeen releases regressedAt status level priority').limit(limit).lean();
     },
 
     async markIssueAlerted(issueId) {

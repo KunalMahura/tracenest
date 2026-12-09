@@ -14,6 +14,7 @@
 const { getStore } = require('../storage');
 const { parseStack, computeFingerprint } = require('./fingerprint');
 const { resolveFrames } = require('./sourcemap.service');
+const { computePriority } = require('./priority');
 const { appEvents, EVENTS } = require('../utils/events');
 const logger = require('../utils/logger');
 
@@ -50,7 +51,22 @@ async function processEvent(projectId, raw) {
   const group = computeFingerprint({ type: raw.type, message: raw.message, frames, fingerprint: raw.fingerprint });
   const event = toEventDoc(raw, frames);
 
-  const { issue, isNew, isRegression } = await getStore().recordEvent(projectId, event, group);
+  const store = getStore();
+  const { issue, isNew, isRegression } = await store.recordEvent(projectId, event, group);
+
+  // Phase 5: release health counters + priority score
+  if (event.release) {
+    await store.trackReleaseActivity(projectId, {
+      release: event.release, environment: event.environment || '',
+      inc: { errorEvents: 1, newIssues: isNew ? 1 : 0 }, userHash: event.userHash,
+    });
+  }
+  const priority = computePriority(issue, { latestRelease: await latestRelease(projectId) });
+  if (Math.abs(priority - (issue.priority || 0)) >= 0.5) {
+    await store.updateIssuePriority(issue._id, priority);
+    issue.priority = priority;
+  }
+
   appEvents.emit(EVENTS.ISSUE_EVENT, { projectId: String(projectId), issue, event, isNew, isRegression });
   if (isNew || isRegression) {
     // Slim, bridged to the API process over Redis → live feed (SSE)
@@ -59,12 +75,53 @@ async function processEvent(projectId, raw) {
   return { issue, isNew, isRegression, fingerprint: group.fingerprint };
 }
 
+// "Latest release" changes rarely; cache it per project for a minute.
+const latestCache = new Map();
+async function latestRelease(projectId) {
+  const k = String(projectId);
+  const hit = latestCache.get(k);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await getStore().getLatestRelease(projectId);
+  latestCache.set(k, { value, expires: Date.now() + 60 * 1000 });
+  return value;
+}
+
+/**
+ * Sessions (Phase 5): each message is one state change of one browser session.
+ *   started → +1 started      errored → +1 errored      crashed → +1 crashed
+ * The SDK sends each state at most once per session and the API dedupes
+ * (sid, status), so the counters are exact.
+ */
+async function processSessions(projectId, sessions) {
+  const store = getStore();
+  for (const s of sessions) {
+    await store.trackReleaseActivity(projectId, {
+      release: s.release, environment: s.environment || '',
+      inc: { [s.status]: 1 }, userHash: s.did, at: s.timestamp ? new Date(s.timestamp) : new Date(),
+    });
+  }
+  return { processed: sessions.length };
+}
+
+/** Recomputes priority for active issues (recency decays over time). Run every few minutes by the worker. */
+async function recomputePriorities() {
+  const store = getStore();
+  const issues = await store.listActiveIssues();
+  let changed = 0;
+  for (const issue of issues) {
+    const p = computePriority(issue, { latestRelease: await latestRelease(issue.projectId) });
+    if (Math.abs(p - (issue.priority || 0)) >= 0.5) { await store.updateIssuePriority(issue._id, p); changed++; }
+  }
+  return { checked: issues.length, changed };
+}
+
 /**
  * BullMQ / memory-queue job handler.
  * @param {{ data: { projectId: string, events: object[] }, attemptsMade?: number }} job
  */
 async function processEventJob(job) {
   const { projectId, events } = job.data;
+  if (job.data.kind === 'sessions') return processSessions(projectId, job.data.sessions || []);
   const store = getStore();
   let processed = 0;
 
@@ -89,4 +146,4 @@ function isInfrastructureError(err) {
   return /Mongo(Network|ServerSelection|NotConnected)Error|ECONNREFUSED|ETIMEDOUT|buffering timed out/i.test(`${err.name} ${err.message}`);
 }
 
-module.exports = { processEvent, processEventJob, toEventDoc };
+module.exports = { processEvent, processEventJob, toEventDoc, processSessions, recomputePriorities };

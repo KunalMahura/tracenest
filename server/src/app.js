@@ -22,6 +22,7 @@ const sseRoutes       = require('./routes/sse.routes');
 const monitorsRoutes  = require('./routes/monitors.routes');
 const issuesRoutes    = require('./routes/issues.routes');
 const sourcemapRoutes = require('./routes/sourcemaps.routes');
+const releasesRoutes  = require('./routes/releases.routes');
 
 const { version } = require('../package.json');
 
@@ -80,7 +81,7 @@ app.use(generalLimiter);
 //   /api/ingest/stream  — streamed NDJSON
 //   /api/ingest/events  — text/plain JSON, 200 KB limit
 //   /api/sourcemaps     — large JSON uploads, 30 MB limit
-const OWN_BODY_PARSER = new Set(['/api/ingest/stream', '/api/ingest/events', '/api/sourcemaps']);
+const OWN_BODY_PARSER = new Set(['/api/ingest/stream', '/api/ingest/events', '/api/ingest/sessions', '/api/sourcemaps']);
 app.use((req, res, next) => {
   if (OWN_BODY_PARSER.has(req.path)) {
     return next(); // Don't buffer the body here — the route handles it
@@ -121,6 +122,7 @@ app.get('/health', async (_req, res) => {
 // ── API Routes ─────────────────────────────────────────────────────
 app.use('/api/auth',      authRoutes);
 app.use('/api/projects/:projectId/issues', issuesRoutes); // before /api/projects so it isn't shadowed
+app.use('/api/projects/:projectId/releases', releasesRoutes);
 app.use('/api/projects',  projectRoutes);
 app.use('/api/ingest',    ingestRoutes);
 app.use('/api/logs',      logsRoutes);

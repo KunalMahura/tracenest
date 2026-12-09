@@ -12,6 +12,7 @@
  *    indexes that implement the retention policy:
  *      - events:      EVENT_TTL_DAYS     (default 30)
  *      - source maps: SOURCEMAP_TTL_DAYS (default 90)
+ *      - release health hourly counters: 90 days
  *      - issues:      kept (small; they hold the counters and history)
  *
  * Note: TraceNest already stores everything in MongoDB (there is no JSON
@@ -28,6 +29,8 @@ const Project = require(path.join(SRC, 'models/Project'));
 const Issue = require(path.join(SRC, 'models/Issue'));
 const Event = require(path.join(SRC, 'models/Event'));
 const SourceMap = require(path.join(SRC, 'models/SourceMap'));
+const Release = require(path.join(SRC, 'models/Release'));
+const ReleaseHealth = require(path.join(SRC, 'models/ReleaseHealth'));
 
 async function main() {
   await mongoose.connect(env.MONGO_URI, { serverSelectionTimeoutMS: 15000 });
@@ -40,7 +43,7 @@ async function main() {
   }
   console.log(`Public keys: ${missing.length} project(s) updated`);
 
-  for (const Model of [Project, Issue, Event, SourceMap]) {
+  for (const Model of [Project, Issue, Event, SourceMap, Release, ReleaseHealth]) {
     await Model.syncIndexes();
     console.log(`Indexes synced: ${Model.modelName}`);
   }
