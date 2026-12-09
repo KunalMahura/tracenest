@@ -21,6 +21,7 @@ function createMemoryStore() {
   const rules = [];
   const alerts = [];
   const deliveries = [];
+  const logs = [];
 
   const byFingerprint = (projectId, fp) =>
     [...issues.values()].find((i) => String(i.projectId) === String(projectId) && i.fingerprint === fp);
@@ -37,7 +38,8 @@ function createMemoryStore() {
       rules.push(rule);
       return rule;
     },
-    _all: { projects, issues, events, sourceMaps, rules, alerts, deliveries },
+    _addLog(l) { const log = { _id: newId(), timestamp: new Date(), level: 'info', ...l }; logs.push(log); return log; },
+    _all: { projects, issues, events, sourceMaps, rules, alerts, deliveries, logs },
 
     // ── interface ─────────────────────────────────────────────────
     async getProjectForIngest(projectId, publicKey) {
@@ -165,6 +167,11 @@ function createMemoryStore() {
     async listDeliveries(projectId) {
       return deliveries.filter((d) => String(d.projectId) === String(projectId)).reverse();
     },
+    async findLogsByTraceIds(projectId, traceIds, { limit = 200 } = {}) {
+      return logs.filter((l) => String(l.projectId) === String(projectId) && traceIds.includes(l.traceId))
+        .sort((a, b) => a.timestamp - b.timestamp).slice(0, limit);
+    },
+
     async markIssueAlerted(issueId) {
       const i = issues.get(String(issueId));
       if (i) i.lastAlertAt = new Date();

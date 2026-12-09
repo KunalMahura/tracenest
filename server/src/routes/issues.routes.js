@@ -15,6 +15,7 @@ router.use(authMiddleware, ownedProject);
 router.get('/', ctrl.listIssues);
 router.get('/:issueId', ctrl.getIssue);
 router.get('/:issueId/events', ctrl.listIssueEvents);
+router.get('/:issueId/related-logs', ctrl.relatedLogs); // Phase 4: logs with the same trace id
 router.patch(
   '/:issueId',
   [

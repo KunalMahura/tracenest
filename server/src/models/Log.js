@@ -29,6 +29,11 @@ const logSchema = new mongoose.Schema(
     stack:      { type: String, maxlength: 10000 }, // Error stack trace
     meta:       { type: mongoose.Schema.Types.Mixed }, // Any extra structured data
 
+    // W3C trace id (32 hex). Set by the SDK when the request carried a
+    // `traceparent` header, so a browser error and the backend logs of the
+    // same request can be shown together (Phase 4).
+    traceId:    { type: String, maxlength: 32 },
+
     // TTL field — MongoDB's TTL index will delete docs when expiresAt < now
     expiresAt:  { type: Date, required: true },
   },
@@ -52,6 +57,9 @@ logSchema.index({ projectId: 1, endpoint: 1, timestamp: -1 });
 
 // Status code queries: filter by project + statusCode
 logSchema.index({ projectId: 1, statusCode: 1, timestamp: -1 });
+
+// Trace correlation: all logs of one request (sparse: most old logs have none)
+logSchema.index({ projectId: 1, traceId: 1 }, { sparse: true });
 
 // Full-text search on message field
 logSchema.index({ message: 'text' });

@@ -10,6 +10,14 @@ const VALID_LEVELS = new Set(['debug', 'info', 'warn', 'error']);
 /** Valid HTTP methods */
 const VALID_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 
+const TRACE_ID = /^[0-9a-f]{32}$/;
+
+/** Accepts traceId at the top level (SDK 1.2+) or in meta.traceId; anything malformed is dropped. */
+function traceIdOf(raw) {
+  const t = raw.traceId || raw.trace_id || (raw.meta && raw.meta.traceId);
+  return typeof t === 'string' && TRACE_ID.test(t) && !/^0+$/.test(t) ? t : undefined;
+}
+
 /**
  * Normalizes and sanitizes a single raw log entry from the API.
  *
@@ -33,6 +41,7 @@ function normalizeLog(raw) {
     durationMs: raw.durationMs  ? parseFloat(raw.durationMs)           : undefined,
     stack:      raw.stack       ? String(raw.stack).slice(0, 10000)    : undefined,
     meta:       raw.meta && typeof raw.meta === 'object' ? raw.meta    : undefined,
+    traceId:    traceIdOf(raw),
 
     // Allow SDKs to send the original event timestamp (e.g. when batching with delay)
     // But fall back to now if missing or invalid

@@ -8,6 +8,7 @@ const SourceMap = require('../models/SourceMap');
 const User      = require('../models/User');
 const AlertRule = require('../models/AlertRule');
 const Alert     = require('../models/Alert');
+const Log       = require('../models/Log');
 const AlertDelivery = require('../models/AlertDelivery');
 const { getRedis } = require('../config/redis');
 const { escapeRegex } = require('./index');
@@ -185,6 +186,14 @@ function createMongoStore() {
 
     async listDeliveries(projectId, { limit = 50 } = {}) {
       return AlertDelivery.find({ projectId }).sort({ createdAt: -1 }).limit(limit).lean();
+    },
+
+    // ── Trace correlation (Phase 4) ─────────────────────────────────
+    async findLogsByTraceIds(projectId, traceIds, { limit = 200 } = {}) {
+      if (!traceIds.length) return [];
+      return Log.find({ projectId, traceId: { $in: traceIds } })
+        .sort({ timestamp: 1 }).limit(limit)
+        .select('timestamp level message method endpoint statusCode durationMs traceId meta stack').lean();
     },
 
     async markIssueAlerted(issueId) {

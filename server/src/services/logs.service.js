@@ -65,6 +65,7 @@ async function searchLogs(projectId, opts = {}) {
     service,
     statusCode,
     q,
+    traceId,
     cursor,
     limit: rawLimit = 50,
   } = opts;
@@ -78,6 +79,8 @@ async function searchLogs(projectId, opts = {}) {
   };
 
   if (level)      match.level = level;
+  // One request's logs: ignore the time range (a trace is a few seconds long anyway)
+  if (traceId)    { match.traceId = String(traceId); delete match.timestamp; }
   if (statusCode) match.statusCode = Number(statusCode);
 
   // Keyset pagination: fetch docs OLDER than the cursor timestamp
@@ -108,7 +111,7 @@ async function searchLogs(projectId, opts = {}) {
   if (useTextSearch) {
     // Restore time filter after $text match
     const timeFilter = resolveTimeRange(range, from, to);
-    pipeline.push({ $match: { timestamp: timeFilter } });
+    if (!traceId) pipeline.push({ $match: { timestamp: timeFilter } });
     pipeline.push({ $sort: { score: { $meta: 'textScore' }, timestamp: -1 } });
   } else {
     pipeline.push({ $sort: { timestamp: -1 } });
@@ -128,6 +131,7 @@ async function searchLogs(projectId, opts = {}) {
       durationMs: 1,
       stack:      1,
       meta:       1,
+      traceId:    1,
     },
   });
 

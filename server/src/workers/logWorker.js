@@ -60,6 +60,7 @@ function enrichLog(projectId, raw) {
     durationMs: raw.durationMs,
     stack:      raw.stack,
     meta:       raw.meta,
+    traceId:    raw.traceId,
     expiresAt:  Log.makeExpiresAt(), // TTL field — Mongo deletes doc after LOG_TTL_DAYS
   };
 }

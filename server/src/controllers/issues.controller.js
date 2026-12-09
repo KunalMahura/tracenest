@@ -69,4 +69,36 @@ function slim(i) {
   return { _id: i._id, title: i.title, culprit: i.culprit, status: i.status, count: i.count, usersAffected: i.usersAffected, lastSeen: i.lastSeen, level: i.level };
 }
 
-module.exports = { listIssues, getIssue, listIssueEvents, updateIssue, slim };
+/**
+ * Trace ids worth looking up for an event:
+ *   - the event's own trace (a fetch/XHR that failed, or a backend error)
+ *   - traces of network calls in its breadcrumbs (the API calls just before a JS error)
+ */
+function traceIdsOf(event) {
+  const ids = new Set();
+  if (event.traceId) ids.add(event.traceId);
+  for (const c of event.breadcrumbs || []) {
+    const t = c && c.data && (c.data.traceId || c.data.trace_id);
+    if (typeof t === 'string' && /^[0-9a-f]{32}$/.test(t)) ids.add(t);
+  }
+  return [...ids];
+}
+
+/**
+ * GET /api/projects/:projectId/issues/:issueId/related-logs
+ * Backend logs (from the log explorer) that share a trace id with the
+ * issue's most recent events. This is the "frontend error → backend cause" link.
+ */
+async function relatedLogs(req, res, next) {
+  try {
+    const store = getStore();
+    const events = await store.listEvents(req.project._id, req.params.issueId, { limit: 10 });
+    const traceIds = [...new Set(events.flatMap(traceIdsOf))].slice(0, 50);
+    const logs = await store.findLogsByTraceIds(req.project._id, traceIds, { limit: 200 });
+    res.json({ success: true, data: { traceIds, logs } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { listIssues, getIssue, listIssueEvents, updateIssue, relatedLogs, traceIdsOf, slim };

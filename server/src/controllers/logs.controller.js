@@ -32,7 +32,7 @@ const logger     = require('../utils/logger');
  */
 async function searchLogs(req, res, next) {
   try {
-    const { projectId, range, from, to, level, service, statusCode, q, cursor, limit } = req.query;
+    const { projectId, range, from, to, level, service, statusCode, q, cursor, limit, traceId } = req.query;
 
     if (!projectId) {
       return res.status(400).json({ success: false, error: 'projectId query param is required' });
@@ -49,6 +49,7 @@ async function searchLogs(req, res, next) {
 
     const result = await logsService.searchLogs(projectId, {
       range, from, to, level, service, statusCode, q, cursor, limit,
+      traceId: traceId && /^[0-9a-f]{32}$/.test(traceId) ? traceId : undefined,
     });
 
     return res.json({ success: true, data: result });
