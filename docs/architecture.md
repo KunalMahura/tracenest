@@ -119,3 +119,29 @@ To ensure sub-5ms query performance across millions of documents:
 3. **Hardened HTTP Middleware**:
    - `helmet` applies CSP, HSTS, and X-Content-Type headers.
    - `express-rate-limit` enforces rate limiting on public and auth endpoints.
+
+
+---
+
+## 6. Error Monitoring (SDK 1.2 / server phases 2–6)
+
+| Concern | Where | Key idea |
+|---|---|---|
+| Capture | `sdk/src/browser.js`, `sdk/src/node.js` | Hooks never throw into the host app. PII is scrubbed before sending. Events are batched with backoff and flushed with `sendBeacon` on page hide. |
+| Ingest | `server/src/controllers/events.controller.js` | DSN public key + allowed origins → express-validator → `SET NX` dedupe → daily quota → queue → 202 |
+| Queue | `server/src/queues/eventQueue.js` | `add / process / close` interface. Implemented with BullMQ (Redis) in production and an in-memory queue in tests. |
+| Grouping | `server/src/services/fingerprint.js`, `sourcemap.service.js` | Normalized message + top 3 in-app frames, preferring source-mapped positions |
+| Storage | `server/src/storage/{mongoStore,memoryStore}.js` | One interface: atomic issue upsert, conditional regression update, HyperLogLog users |
+| Alerts | `issueAlert.service.js`, `notifier.service.js`, `utils/safeFetch.js` | Redis sliding-window counters, `SET NX` cooldowns, owner email, signed webhooks, SSRF guard |
+| Traces | `sdk/src/core/trace.js`, `sdk/src/node-context.js` | W3C `traceparent` → AsyncLocalStorage → `Log.traceId` → issue "related logs" |
+| Release health | `releaseHealth.js`, `priority.js`, `ReleaseHealth` model | Hourly `$inc` counters, crash-free %, flags against the previous release, priority score with recency decay |
+| AI | `ai.service.js`, `github.service.js` | Forced tool call returns structured JSON; cached per fingerprint, rate-limited, PII scrubbed |
+
+### Retention
+- Logs: `LOG_TTL_DAYS` (30)
+- Events: `EVENT_TTL_DAYS` (30)
+- Source maps: `SOURCEMAP_TTL_DAYS` (90)
+- Release-health hours: 90 days
+- Delivery log and AI analyses: 30 days
+
+Issues are kept. All of these limits are MongoDB TTL indexes, so no cron job is needed.

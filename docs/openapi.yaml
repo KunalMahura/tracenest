@@ -1,0 +1,1235 @@
+openapi: 3.0.3
+info:
+  title: TraceNest API
+  version: 1.2.0
+  description: 'Log explorer + Sentry-style error monitoring.
+
+
+    **Auth schemes**
+
+    - `bearerAuth`: dashboard user JWT (`POST /api/auth/login`).
+
+    - `apiKey`: project SECRET key `tn_…` (server SDKs, log ingestion, source-map upload).
+
+    - `dsnKey`: project PUBLIC key from the DSN, passed as `?project=&key=` (browser SDK; safe to ship).
+
+
+    All JSON responses use the envelope `{ success: boolean, data?: …, error?: string }`.
+
+    '
+servers:
+- url: http://localhost:3000
+tags:
+- name: Health
+- name: Auth
+- name: Projects
+- name: Ingestion
+- name: Issues
+- name: Releases
+- name: Alerts
+- name: Logs
+- name: Source maps
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    dsnKey:
+      type: apiKey
+      in: query
+      name: key
+  parameters:
+    projectIdPath:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+    issueIdPath:
+      name: issueId
+      in: path
+      required: true
+      schema:
+        type: string
+    dsnProject:
+      name: project
+      in: query
+      required: true
+      schema:
+        type: string
+      description: Project id from the DSN
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+    Quota:
+      type: object
+      properties:
+        limit:
+          type: integer
+        used:
+          type: integer
+        remaining:
+          type: integer
+        resetsAt:
+          type: string
+          format: date-time
+    LogEntry:
+      type: object
+      required:
+      - message
+      properties:
+        level:
+          type: string
+          enum:
+          - debug
+          - info
+          - warn
+          - error
+        message:
+          type: string
+          maxLength: 5000
+        method:
+          type: string
+        endpoint:
+          type: string
+        statusCode:
+          type: integer
+        durationMs:
+          type: number
+        stack:
+          type: string
+        traceId:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+          description: W3C trace id (Phase 4)
+        timestamp:
+          type: string
+          format: date-time
+        meta:
+          type: object
+          additionalProperties: true
+    Breadcrumb:
+      type: object
+      properties:
+        category:
+          type: string
+          example: fetch
+        message:
+          type: string
+        level:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        data:
+          type: object
+          additionalProperties: true
+    ErrorEvent:
+      type: object
+      required:
+      - event_id
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+        level:
+          type: string
+          enum:
+          - debug
+          - info
+          - warning
+          - error
+          - fatal
+        platform:
+          type: string
+          example: javascript
+        message:
+          type: string
+          maxLength: 5000
+        type:
+          type: string
+          example: TypeError
+        stack:
+          type: string
+          maxLength: 20000
+        mechanism:
+          type: string
+          example: onerror
+        url:
+          type: string
+        release:
+          type: string
+          example: 1.4.0
+        environment:
+          type: string
+          example: production
+        user:
+          type: object
+          properties:
+            id_hash:
+              type: string
+        trace_id:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+        context:
+          type: object
+          additionalProperties: true
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+        extra:
+          type: object
+          additionalProperties: true
+        breadcrumbs:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Breadcrumb'
+        fingerprint:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+          description: Custom grouping; "{{ default }}" expands to the automatic fingerprint
+        sdk:
+          type: object
+          properties:
+            name:
+              type: string
+            version:
+              type: string
+    SessionUpdate:
+      type: object
+      required:
+      - sid
+      - status
+      - release
+      properties:
+        sid:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - started
+          - errored
+          - crashed
+        release:
+          type: string
+        environment:
+          type: string
+        did:
+          type: string
+          description: Hashed user id
+        timestamp:
+          type: string
+          format: date-time
+    Frame:
+      type: object
+      properties:
+        function:
+          type: string
+        file:
+          type: string
+        line:
+          type: integer
+        column:
+          type: integer
+        inApp:
+          type: boolean
+        original:
+          type: object
+          description: Source-mapped position (when a source map for the release was uploaded)
+          properties:
+            source:
+              type: string
+            line:
+              type: integer
+            column:
+              type: integer
+            name:
+              type: string
+            firstLine:
+              type: integer
+            lines:
+              type: array
+              items:
+                type: string
+    Issue:
+      type: object
+      properties:
+        _id:
+          type: string
+        fingerprint:
+          type: string
+        title:
+          type: string
+        culprit:
+          type: string
+        type:
+          type: string
+        level:
+          type: string
+        status:
+          type: string
+          enum:
+          - open
+          - resolved
+          - ignored
+        count:
+          type: integer
+        usersAffected:
+          type: integer
+        firstSeen:
+          type: string
+          format: date-time
+        lastSeen:
+          type: string
+          format: date-time
+        firstRelease:
+          type: string
+        lastRelease:
+          type: string
+        releases:
+          type: array
+          items:
+            type: string
+        regressedAt:
+          type: string
+          format: date-time
+        priority:
+          type: number
+    StoredEvent:
+      type: object
+      properties:
+        eventId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        message:
+          type: string
+        type:
+          type: string
+        frames:
+          type: array
+          items:
+            $ref: '#/components/schemas/Frame'
+        breadcrumbs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Breadcrumb'
+        release:
+          type: string
+        traceId:
+          type: string
+    Release:
+      type: object
+      properties:
+        release:
+          type: string
+        firstSeen:
+          type: string
+          format: date-time
+        started:
+          type: integer
+        errored:
+          type: integer
+        crashed:
+          type: integer
+        crashFreeRate:
+          type: number
+          nullable: true
+        erroredRate:
+          type: number
+          nullable: true
+        errorsPerSession:
+          type: number
+          nullable: true
+        errorEvents:
+          type: integer
+        newIssues:
+          type: integer
+        regressedIssues:
+          type: integer
+        users:
+          type: integer
+        previous:
+          type: string
+          nullable: true
+        isRegression:
+          type: boolean
+        flags:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+                enum:
+                - crash_free_drop
+                - error_rate_up
+                - error_events_up
+                - regressions
+                - new_issues
+              message:
+                type: string
+    AlertRule:
+      type: object
+      required:
+      - projectId
+      - name
+      - conditionType
+      properties:
+        projectId:
+          type: string
+        name:
+          type: string
+        conditionType:
+          type: string
+          enum:
+          - new_issue
+          - regression
+          - issue_spike
+          - new_release_errors
+          - error_rate
+          - p95_latency
+          - p99_latency
+          - request_count
+        threshold:
+          type: number
+        windowMinutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+        cooldownMinutes:
+          type: integer
+          minimum: 0
+        environment:
+          type: string
+        enabled:
+          type: boolean
+        emailEnabled:
+          type: boolean
+          description: Email the project owner
+        emailTo:
+          type: array
+          items:
+            type: string
+            format: email
+        slackWebhookUrl:
+          type: string
+          format: uri
+        webhookUrl:
+          type: string
+          format: uri
+          description: 'Signed with X-TraceNest-Signature: sha256=HMAC(webhookSecret, timestamp + "." + body)'
+    AiAnalysis:
+      type: object
+      properties:
+        model:
+          type: string
+        cached:
+          type: boolean
+        result:
+          type: object
+          properties:
+            summary:
+              type: string
+            likely_cause:
+              type: string
+            suggested_fix:
+              type: string
+            confidence:
+              type: number
+              minimum: 0
+              maximum: 1
+            evidence:
+              type: array
+              items:
+                type: string
+            files_to_check:
+              type: array
+              items:
+                type: string
+        suspectCommits:
+          type: array
+          items:
+            type: object
+            properties:
+              sha:
+                type: string
+              message:
+                type: string
+              author:
+                type: string
+              url:
+                type: string
+              file:
+                type: string
+paths:
+  /health:
+    get:
+      summary: Shallow health (load balancers)
+      tags:
+      - Health
+      responses:
+        '200':
+          description: OK
+        '503':
+          description: MongoDB or Redis down
+      security: []
+  /api/health:
+    get:
+      summary: Deep health (dependencies, worker heartbeat, queue depths, features)
+      tags:
+      - Health
+      responses:
+        '200':
+          description: ok or degraded
+        '503':
+          description: down
+      security: []
+  /api/auth/register:
+    post:
+      summary: Register a user
+      tags:
+      - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - email
+              - password
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+      responses:
+        '201':
+          description: User + JWT
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+      security: []
+  /api/auth/login:
+    post:
+      summary: Log in (returns JWT)
+      tags:
+      - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              - password
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: User + JWT
+        '401':
+          $ref: '#/components/responses/Error'
+      security: []
+  /api/auth/me:
+    get:
+      summary: Current user
+      tags:
+      - Auth
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current user
+  /api/projects:
+    get:
+      summary: List my projects
+      tags:
+      - Projects
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Projects of the user
+    post:
+      summary: Create a project (returns the secret apiKey ONCE and the DSN; creates default issue alerts)
+      tags:
+      - Projects
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+      responses:
+        '201':
+          description: '{ project, apiKey, dsn }'
+  /api/projects/{id}/dsn:
+    get:
+      summary: Get the DSN and allowed origins
+      tags:
+      - Projects
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{ dsn, publicKey, allowedOrigins, githubRepo }'
+  /api/projects/{id}/settings:
+    patch:
+      summary: Update error-monitoring settings
+      tags:
+      - Projects
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                allowedOrigins:
+                  type: array
+                  items:
+                    type: string
+                  example:
+                  - https://shop.example.com
+                  - '*.example.com'
+                dailyEventQuota:
+                  type: integer
+                githubRepo:
+                  type: string
+                  example: owner/repo
+      responses:
+        '200':
+          description: Updated project + DSN
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/projects/{id}/rotate-public-key:
+    post:
+      summary: Rotate the public key (new DSN)
+      tags:
+      - Projects
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: New DSN
+  /api/ingest/batch:
+    post:
+      summary: Ingest logs (secret API key)
+      tags:
+      - Ingestion
+      security:
+      - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                logs:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    $ref: '#/components/schemas/LogEntry'
+      responses:
+        '202':
+          description: Queued
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          description: Daily log quota exceeded
+  /api/ingest/events:
+    post:
+      summary: Ingest error events (DSN public key; used by the SDK)
+      tags:
+      - Ingestion
+      description: Body may be sent as text/plain (no CORS preflight). Max 200 KB, 100 events. Duplicate event_ids (24 h)
+        are dropped.
+      security:
+      - dsnKey: []
+      parameters:
+      - $ref: '#/components/parameters/dsnProject'
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              type: string
+              description: 'JSON: { "events": [ErrorEvent] }'
+          application/json:
+            schema:
+              type: object
+              properties:
+                events:
+                  type: array
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/ErrorEvent'
+      responses:
+        '202':
+          description: '{ accepted, duplicates, quota }'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          description: Origin not allowed for this project
+        '413':
+          description: Payload too large
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          description: Rate limit or daily event quota (Retry-After header)
+  /api/ingest/sessions:
+    post:
+      summary: Session updates for release health (DSN public key)
+      tags:
+      - Ingestion
+      security:
+      - dsnKey: []
+      parameters:
+      - $ref: '#/components/parameters/dsnProject'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessions:
+                  type: array
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/SessionUpdate'
+      responses:
+        '202':
+          description: '{ accepted, duplicates }'
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/projects/{projectId}/issues:
+    get:
+      summary: List issues
+      tags:
+      - Issues
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/projectIdPath'
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - open
+          - resolved
+          - ignored
+          - all
+          default: open
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: sort
+        in: query
+        schema:
+          type: string
+          enum:
+          - lastSeen
+          - priority
+          - count
+          - users
+          - firstSeen
+      - name: release
+        in: query
+        schema:
+          type: string
+      - name: page
+        in: query
+        schema:
+          type: integer
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          maximum: 100
+      responses:
+        '200':
+          description: Issues
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      issues:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Issue'
+                      total:
+                        type: integer
+        '404':
+          description: Project not found or not owned
+  /api/projects/{projectId}/issues/{issueId}:
+    get:
+      summary: Issue detail + latest event
+      tags:
+      - Issues
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/projectIdPath'
+      - $ref: '#/components/parameters/issueIdPath'
+      responses:
+        '200':
+          description: Issue + latest event
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      issue:
+                        $ref: '#/components/schemas/Issue'
+                      latestEvent:
+                        $ref: '#/components/schemas/StoredEvent'
+    patch:
+      summary: Resolve / ignore / reopen an issue
+      tags:
+      - Issues
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/projectIdPath'
+      - $ref: '#/components/parameters/issueIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - open
+                  - resolved
+                  - ignored
+      responses:
+        '200':
+          description: Updated issue
+        '422':
+          $ref: '#/components/responses/Error'
+  /api/projects/{projectId}/issues/{issueId}/events:
+    get:
+      summary: Recent events of an issue
+      tags:
+      - Issues
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/projectIdPath'
+      - $ref: '#/components/parameters/issueIdPath'
+      - name: limit
+        in: query
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Recent events
+  /api/projects/{projectId}/issues/{issueId}/related-logs:
+    get:
+      summary: Backend logs sharing a trace id with the issue's events
+      tags:
+      - Issues
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/projectIdPath'
+      - $ref: '#/components/parameters/issueIdPath'
+      responses:
+        '200':
+          description: '{ traceIds, logs }'
+  /api/projects/{projectId}/issues/{issueId}/analysis:
+    get:
+      summary: Cached AI root-cause analysis
+      tags:
+      - Issues
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/projectIdPath'
+      - $ref: '#/components/parameters/issueIdPath'
+      responses:
+        '200':
+          description: '{ analysis | null, configured }'
+  /api/projects/{projectId}/issues/{issueId}/analyze:
+    post:
+      summary: Run (or refresh) the AI root-cause analysis (Claude API)
+      tags:
+      - Issues
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/projectIdPath'
+      - $ref: '#/components/parameters/issueIdPath'
+      - name: refresh
+        in: query
+        schema:
+          type: string
+          enum:
+          - '1'
+      responses:
+        '200':
+          description: Analysis
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      analysis:
+                        $ref: '#/components/schemas/AiAnalysis'
+        '429':
+          description: Hourly AI limit reached
+        '502':
+          description: Claude API error
+        '503':
+          description: ANTHROPIC_API_KEY not configured
+  /api/projects/{projectId}/releases:
+    get:
+      summary: Release health
+      tags:
+      - Releases
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/projectIdPath'
+      - name: environment
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Releases newest-first with health and regression flags
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      releases:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Release'
+  /api/projects/{projectId}/releases/compare:
+    get:
+      summary: Compare two releases
+      tags:
+      - Releases
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/projectIdPath'
+      - name: a
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: b
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{ a, b, delta, newInB, regressedInB }'
+        '404':
+          description: Release not found
+  /api/alerts/rules:
+    get:
+      summary: List alert rules
+      tags:
+      - Alerts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: projectId
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Rules (incl. webhookSecret for the owner)
+    post:
+      summary: Create an alert rule
+      tags:
+      - Alerts
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRule'
+      responses:
+        '201':
+          description: Created
+        '422':
+          description: Validation failed (incl. unsafe webhook URL)
+  /api/alerts/rules/{id}:
+    patch:
+      summary: Update an alert rule
+      tags:
+      - Alerts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRule'
+      responses:
+        '200':
+          description: Updated
+    delete:
+      summary: Delete an alert rule
+      tags:
+      - Alerts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Deleted
+  /api/alerts/rules/{id}/test:
+    post:
+      summary: Send a test notification on every channel
+      tags:
+      - Alerts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Delivery results
+  /api/alerts/deliveries:
+    get:
+      summary: Delivery log (email / Slack / webhook)
+      tags:
+      - Alerts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: projectId
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Deliveries
+  /api/alerts:
+    get:
+      summary: Triggered alerts
+      tags:
+      - Alerts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: projectId
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Triggered alerts
+  /api/logs:
+    get:
+      summary: Search logs
+      tags:
+      - Logs
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: projectId
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: range
+        in: query
+        schema:
+          type: string
+          example: 1h
+      - name: level
+        in: query
+        schema:
+          type: string
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: traceId
+        in: query
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+        description: All logs of one request (ignores range)
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{ logs, nextCursor, total }'
+  /api/sourcemaps:
+    post:
+      summary: Upload a source map for a release (CI)
+      tags:
+      - Source maps
+      security:
+      - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - release
+              - file
+              - map
+              properties:
+                release:
+                  type: string
+                file:
+                  type: string
+                  example: assets/index-3f9a.js
+                map:
+                  description: Source map v3 (object or JSON string)
+                  oneOf:
+                  - type: object
+                  - type: string
+      responses:
+        '201':
+          description: Stored
+        '400':
+          description: Not a v3 source map
+        '413':
+          description: Larger than 20 MB
+    get:
+      summary: List uploaded source maps
+      tags:
+      - Source maps
+      security:
+      - apiKey: []
+      parameters:
+      - name: release
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Uploaded maps

@@ -71,3 +71,28 @@ Executed on MongoDB with **10,500+ active logs**:
 ### Index Efficiency Analysis:
 - The compound index `{ projectId: 1, timestamp: -1 }` eliminates the need for in-memory sorting. MongoDB uses index cursor traversal directly.
 - The compound index `{ projectId: 1, level: 1, timestamp: -1 }` bounds the scan only to records matching `'error'`, enabling **1.2ms** lookups even during high traffic.
+
+
+---
+
+## Error ingestion load test (k6, SDK 1.2 / Phase 7)
+
+`benchmarks/k6-ingest.js` sends `POST /api/ingest/events` with batches of 10 SDK-shaped events, spread over 20 projects, and re-sends about 5% of batches to check dedupe. Thresholds: p95 < 100 ms and < 1% failed requests.
+
+Setup:
+- `benchmarks/bench-server.js` runs the real Express app.
+- Redis and the BullMQ queue are real.
+- Project lookups come from memory. In production they are cached for 30 s, so this matches the hot path.
+- No worker ran, so these numbers measure the API alone.
+- Hardware: 2 vCPU cloud VM, with k6, Redis and the API on the same machine. Node 22, k6 v0.57.0.
+
+| VUs | req/s | events/s | avg | p50 | p90 | p95 | max | failed | checks |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 552.7 | ~5,530 | 13.5 ms | 13.2 ms | 21.4 ms | 24.6 ms | 97 ms | 0.00 % | 100 % |
+| 25 | 623.5 | ~6,240 | 31.5 ms | 31.9 ms | 50.5 ms | 57.3 ms | 112 ms | 0.00 % | 100 % |
+| 50 | 634.3 | ~6,340 | 63.3 ms | 65.4 ms | 101.6 ms | 112.7 ms | 210 ms | 0.00 % | 100 % |
+
+Reading the results:
+- Throughput stops growing at about 630 requests/s. The 2 vCPUs (shared with k6) are saturated, so extra users only add latency (Little's law).
+- The p95 < 100 ms threshold holds up to about 25 concurrent senders on this hardware.
+- To scale, run more API replicas behind the load balancer. The ingest path is stateless: all of its state is in Redis.
