@@ -68,6 +68,21 @@ export const api = {
     del:    (id)     => request(`/api/projects/${id}`, { method: 'DELETE' }),
     regenerateKey: (id) => request(`/api/projects/${id}/regenerate-key`, { method: 'POST' }),
     usage:  (id)     => request(`/api/projects/${id}/usage`),
+    // Error monitoring (DSN)
+    dsn:              (id)       => request(`/api/projects/${id}/dsn`),
+    updateSettings:   (id, data) => request(`/api/projects/${id}/settings`, { method: 'PATCH', body: JSON.stringify(data) }),
+    rotatePublicKey:  (id)       => request(`/api/projects/${id}/rotate-public-key`, { method: 'POST' }),
+  },
+
+  // ── Issues (grouped errors) ─────────────────────────────────────
+  issues: {
+    list: (projectId, params = {}) => {
+      const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== ''));
+      return request(`/api/projects/${projectId}/issues?${q}`);
+    },
+    get:    (projectId, issueId)         => request(`/api/projects/${projectId}/issues/${issueId}`),
+    events: (projectId, issueId, limit = 20) => request(`/api/projects/${projectId}/issues/${issueId}/events?limit=${limit}`),
+    update: (projectId, issueId, data)   => request(`/api/projects/${projectId}/issues/${issueId}`, { method: 'PATCH', body: JSON.stringify(data) }),
   },
 
   // ── Logs ────────────────────────────────────────────────────────

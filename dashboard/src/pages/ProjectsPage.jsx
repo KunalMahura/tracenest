@@ -4,6 +4,7 @@ import { FolderPlus, KeyRound, Trash2, RefreshCw, AlertTriangle, BookOpen, Check
 import { api } from '../api';
 import { rememberApiKey, forgetApiKey } from '../lib/apiKeys';
 import CopyButton from '../components/CopyButton';
+import DsnPanel from '../components/DsnPanel';
 import QuotaBar from '../components/QuotaBar';
 
 function NewKeyBanner({ projectName, apiKey, onDismiss }) {
@@ -64,6 +65,7 @@ function ProjectRow({ p, isSelected, onSelect, onRegenerate, onDelete }) {
         <div className="mt-3 max-w-md">
           <QuotaBar usage={usage} compact />
         </div>
+        <DsnPanel projectId={p._id} />
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
