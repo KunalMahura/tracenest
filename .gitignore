@@ -43,3 +43,4 @@ redis_data/
 # ── Benchmark output ──────────────────────────────────────────────────
 # benchmarks/results/
 # *.csv
+benchmarks/.bench-projects.json
