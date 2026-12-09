@@ -24,12 +24,22 @@
  *     TraceNest outage can never exhaust your app's memory
  *   - Rejections from the API (bad key, quota exceeded) are dropped, not retried
  *   - Never throws from logging calls; never installs signal handlers
+ *
+ * ERROR MONITORING (1.2.0+): pass a `dsn` to init() to also turn on automatic
+ * error capture (uncaughtException, unhandledRejection, Express errors):
+ *   TraceNest.init({ dsn: process.env.TRACENEST_DSN, release: '1.4.0' });
+ * Browser apps use '@tracenest/sdk/browser' instead (see README).
+ *
+ * DEPRECATIONS (still work, will be removed in 2.0):
+ *   - flushEvery            → use flushInterval
+ *   - client.errorHandler() → for error monitoring use expressErrorHandler()
+ *                             (it creates grouped Issues, not just an error log line)
  */
 
 const http  = require('http');
 const https = require('https');
 
-const SDK_VERSION = '1.1.0';
+const SDK_VERSION = '1.2.0';
 const LEVELS      = new Set(['debug', 'info', 'warn', 'error']);
 const MAX_BATCH   = 1000; // Server-side limit per request
 
@@ -410,13 +420,33 @@ function tracenest(opts = {}) {
   return mw;
 }
 
-let defaultClient = null;
+let defaultClient = null;   // log client (secret apiKey → /api/ingest/batch)
+let errorsEnabled = false;  // true once init() received a dsn
 
-/** Initialises the shared default client used by the top-level helpers. */
+// Error monitoring lives in src/node.js; loaded lazily so log-only users pay nothing.
+function errorsSdk() {
+  return require('./src/node');
+}
+
+/**
+ * Initialises the shared clients used by the top-level helpers.
+ *   init({ apiKey, host })         → logs (1.x behaviour, unchanged)
+ *   init({ dsn, release, ... })    → error monitoring (new in 1.2.0)
+ *   init({ apiKey, host, dsn })    → both
+ * Returns the log client when apiKey is given (backward compatible), else the error client.
+ */
 function init(opts = {}) {
-  if (defaultClient) defaultClient.shutdown();
-  defaultClient = new TraceNestClient(opts);
-  return defaultClient;
+  let errorClient = null;
+  if (opts.dsn) {
+    errorClient = errorsSdk().init(opts);
+    errorsEnabled = true;
+  }
+  if (opts.apiKey || envVar('TRACENEST_API_KEY') || !opts.dsn) {
+    if (defaultClient) defaultClient.shutdown();
+    defaultClient = new TraceNestClient(opts);
+    return defaultClient;
+  }
+  return errorClient;
 }
 
 function getClient() {
@@ -445,7 +475,19 @@ module.exports = {
   info:             (m, mt)       => requireDefault().info(m, mt),
   warn:             (m, mt)       => requireDefault().warn(m, mt),
   error:            (m, mt)       => requireDefault().error(m, mt),
-  captureException: (err, mt)     => requireDefault().captureException(err, mt),
-  flush:            ()            => (defaultClient ? defaultClient.flush() : Promise.resolve()),
+
+  // With a dsn, exceptions become grouped error events; without one they are
+  // sent as error-level log lines exactly as in 1.1.
+  captureException: (err, mt)     => (errorsEnabled
+    ? errorsSdk().captureException(err, mt && { extra: mt })
+    : requireDefault().captureException(err, mt)),
+  captureMessage:   (msg, level)  => (errorsEnabled ? errorsSdk().captureMessage(msg, level) : undefined),
+  setUser:          (user)        => { if (errorsEnabled) errorsSdk().setUser(user); },
+  expressErrorHandler: ()         => errorsSdk().expressErrorHandler(),
+
+  flush:            ()            => Promise.all([
+    defaultClient ? defaultClient.flush() : null,
+    errorsEnabled ? errorsSdk().flush() : null,
+  ]).then(() => undefined),
   shutdown:         ()            => (defaultClient ? defaultClient.shutdown() : Promise.resolve()),
 };
