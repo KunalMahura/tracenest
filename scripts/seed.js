@@ -8,7 +8,7 @@
  * directly into MongoDB (bypasses the queue for speed).
  *
  * Run inside the api container:
- *   docker compose exec api node scripts/seed.js
+ *   docker compose exec api node tools/seed.js
  *
  * Run locally (with MONGO_URI set):
  *   MONGO_URI=mongodb://localhost:27017/tracenest node scripts/seed.js
