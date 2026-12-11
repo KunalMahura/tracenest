@@ -87,7 +87,7 @@ const env = {
   ANTHROPIC_VERSION:   process.env.ANTHROPIC_VERSION || '2023-06-01',
   ANTHROPIC_API_URL:   (process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com').replace(/\/$/, ''),
   GEMINI_API_KEY:      process.env.GEMINI_API_KEY || '',
-  GEMINI_MODEL:        process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  GEMINI_MODEL:        process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   GEMINI_API_URL:      (process.env.GEMINI_API_URL || 'https://generativelanguage.googleapis.com').replace(/\/$/, ''),
   AI_RATE_LIMIT_PER_HOUR: int('AI_RATE_LIMIT_PER_HOUR', 20), // per project
   GITHUB_TOKEN:        process.env.GITHUB_TOKEN || '',      // optional: suspect commits
