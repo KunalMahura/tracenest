@@ -88,6 +88,9 @@ describe('sessions endpoint + releases API (end to end)', () => {
     expect(first.body.data.accepted).toBe(1);
     expect(again.body.data).toMatchObject({ accepted: 0, duplicates: 1 });
     expect((await request(app).post(`/api/ingest/sessions?${q}`).send({ sessions: [{ sid: 'x', status: 'started', release: '1' }] })).status).toBe(422);
+    // "did": null (no user yet) must be accepted
+    const nullDid = await request(app).post(`/api/ingest/sessions?${q}`).send({ sessions: [{ sid: crypto.randomUUID(), status: 'started', release: '0.9.0', did: null }] });
+    expect(nullDid.status).toBe(202);
   });
 
   it('reports crash-free %, users, error events and flags the bad release', async () => {

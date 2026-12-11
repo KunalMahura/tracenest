@@ -306,8 +306,11 @@ function sendSession(status) {
   safe(() => {
     if (!session || !sessionTransport) return;
     const o = client.options;
-    const did = client.user && client.user.id_hash;
-    sessionTransport.add({ sid: session.sid, status, release: o.release, environment: o.environment, did, timestamp: new Date().toISOString() });
+    const update = { sid: session.sid, status, release: o.release, timestamp: new Date().toISOString() };
+    if (o.environment) update.environment = o.environment;
+    // Only send the user hash when there is one (null would fail server validation)
+    if (client.user && typeof client.user.id_hash === 'string') update.did = client.user.id_hash;
+    sessionTransport.add(update);
   });
 }
 

@@ -130,9 +130,10 @@ const validateSessions = [
   body('sessions.*.sid').isUUID(),
   body('sessions.*.status').isIn(['started', 'errored', 'crashed']),
   body('sessions.*.release').isString().isLength({ min: 1, max: 200 }),
-  body('sessions.*.environment').optional().isString().isLength({ max: 100 }),
-  body('sessions.*.did').optional().isString().isLength({ max: 128 }),
-  body('sessions.*.timestamp').optional().isISO8601(),
+  // optional({ values: 'null' }): SDK 1.2.0 builds before the fix sent "did": null
+  body('sessions.*.environment').optional({ values: 'null' }).isString().isLength({ max: 100 }),
+  body('sessions.*.did').optional({ values: 'null' }).isString().isLength({ max: 128 }),
+  body('sessions.*.timestamp').optional({ values: 'null' }).isISO8601(),
 ];
 
 /**

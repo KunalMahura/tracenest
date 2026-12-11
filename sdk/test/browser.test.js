@@ -215,6 +215,7 @@ test('sessions: started once, errored on first error, crashed once on an unhandl
   const sess = beacons.filter((b) => b.url.includes('/api/ingest/sessions')).flatMap((b) => JSON.parse(b.body).sessions);
   assert.deepStrictEqual(sess.map((s) => s.status), ['started', 'errored', 'crashed']);
   assert.ok(sess.every((s) => s.sid === sess[0].sid && s.release === '5.0.0' && s.environment === 'production'));
+  assert.ok(sess.every((s) => !('did' in s)), 'no user set → no did field (never null)');
   assert.strictEqual(c.transport.queue.length, 0, 'events were sampled out, sessions still counted');
 });
 
