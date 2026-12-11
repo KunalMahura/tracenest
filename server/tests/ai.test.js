@@ -63,7 +63,7 @@ async function makeIssue(project) {
 
 describe('AI root-cause assistant', () => {
   const key = 'sk-ant-test-key-never-logged';
-  beforeEach(() => { env.ANTHROPIC_API_KEY = key; env.AI_RATE_LIMIT_PER_HOUR = 20; });
+  beforeEach(() => { env.ANTHROPIC_API_KEY = key; env.GEMINI_API_KEY = ''; env.AI_RATE_LIMIT_PER_HOUR = 20; });
 
   it('is off (503) without ANTHROPIC_API_KEY', async () => {
     env.ANTHROPIC_API_KEY = '';
@@ -129,6 +129,43 @@ describe('AI root-cause assistant', () => {
     await expect(ai.callClaude('{}', { fetchImpl: failing })).rejects.toMatchObject({ status: 502, message: 'Claude API error: invalid x-api-key' });
     const noTool = async () => ({ ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'hi' }] }) });
     await expect(ai.callClaude('{}', { fetchImpl: noTool })).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('supports free Google Gemini API when GEMINI_API_KEY is set', async () => {
+    env.ANTHROPIC_API_KEY = '';
+    env.GEMINI_API_KEY = 'AIza-test-gemini-key';
+    const project = store._addProject({ userId: 'u', name: 'TEST_ai_gemini', publicKey: 'pk_gem' });
+    const issue = await makeIssue(project);
+
+    const gemCalls = [];
+    const fakeGemini = async (url, init) => {
+      gemCalls.push({ url, init, body: JSON.parse(init.body) });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          modelVersion: 'gemini-2.5-flash',
+          usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 200 },
+          candidates: [{ content: { parts: [{ text: JSON.stringify({
+            summary: 'Null dereference in computeTotal',
+            likely_cause: 'order is undefined before cart loads',
+            suggested_fix: 'Use order?.total ?? 0',
+            confidence: 0.92,
+            evidence: ['TypeError at computeTotal'],
+            files_to_check: ['src/cart.ts'],
+          }) }] } }],
+        }),
+      };
+    };
+
+    const out = await ai.analyzeIssue({ project, issue, fetchImpl: fakeGemini });
+    expect(gemCalls).toHaveLength(1);
+    expect(gemCalls[0].url).toBe(`https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL}:generateContent`);
+    expect(gemCalls[0].init.headers['x-goog-api-key']).toBe('AIza-test-gemini-key');
+    expect(gemCalls[0].body.generationConfig.responseMimeType).toBe('application/json');
+    expect(out.result).toMatchObject({ summary: 'Null dereference in computeTotal', confidence: 0.92 });
+    expect(out.usage).toEqual({ input_tokens: 900, output_tokens: 200 });
+    env.GEMINI_API_KEY = '';
   });
 });
 

@@ -44,6 +44,8 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
+      - key: GEMINI_API_KEY       # optional: free AI root-cause analysis (aistudio.google.com)
+        sync: false
       - key: ANTHROPIC_API_KEY    # optional: AI root-cause analysis (paid)
         sync: false
 

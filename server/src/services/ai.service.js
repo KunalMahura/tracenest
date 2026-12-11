@@ -62,7 +62,7 @@ class AiError extends Error {
 }
 
 function isConfigured() {
-  return Boolean(env.ANTHROPIC_API_KEY);
+  return Boolean(env.ANTHROPIC_API_KEY || env.GEMINI_API_KEY);
 }
 
 /** Keeps the most useful parts when the context is too big: drop logs, then breadcrumbs, then frames. */
@@ -142,6 +142,44 @@ async function callClaude(contextJson, { fetchImpl = fetch } = {}) {
   return { result: normalizeResult(block.input), usage: body.usage, model: body.model || env.ANTHROPIC_MODEL };
 }
 
+/** One call to the Google Gemini generateContent API (free-tier friendly). */
+async function callGemini(contextJson, { fetchImpl = fetch } = {}) {
+  const res = await fetchImpl(`${env.GEMINI_API_URL}/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-goog-api-key': env.GEMINI_API_KEY,
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents: [{ role: 'user', parts: [{ text: `Analyze this production error. Return JSON only matching the schema. Context (JSON):\n${contextJson}` }] }],
+      generationConfig: {
+        maxOutputTokens: 1500,
+        responseMimeType: 'application/json',
+        responseSchema: TOOL.input_schema,
+      },
+    }),
+    signal: AbortSignal.timeout(60000),
+  });
+
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = (body.error && body.error.message) || `HTTP ${res.status}`;
+    throw new AiError(res.status === 429 ? 429 : 502, `Gemini API error: ${msg}`);
+  }
+  const text = body.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) throw new AiError(502, 'Gemini did not return a structured analysis');
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new AiError(502, 'Gemini returned invalid JSON');
+  }
+  const u = body.usageMetadata;
+  const usage = u ? { input_tokens: u.promptTokenCount || 0, output_tokens: u.candidatesTokenCount || 0 } : undefined;
+  return { result: normalizeResult(parsed), usage, model: body.modelVersion || env.GEMINI_MODEL };
+}
+
 /** Defensive: guarantee the documented shape and types. */
 function normalizeResult(r) {
   const str = (v) => (typeof v === 'string' ? v.slice(0, 4000) : '');
@@ -175,7 +213,7 @@ async function analyzeIssue({ project, issue, refresh = false, fetchImpl, github
     const cached = await store.getAiAnalysis(project._id, issue.fingerprint);
     if (cached) return { ...cached, cached: true };
   }
-  if (!isConfigured()) throw new AiError(503, 'AI analysis is not configured on this server (set ANTHROPIC_API_KEY).');
+  if (!isConfigured()) throw new AiError(503, 'AI analysis is not configured on this server (set GEMINI_API_KEY or ANTHROPIC_API_KEY).');
   await checkRateLimit(project._id);
 
   const [latest] = await store.listEvents(project._id, issue._id, { limit: 1 });
@@ -184,7 +222,8 @@ async function analyzeIssue({ project, issue, refresh = false, fetchImpl, github
 
   const context = await buildContext(project._id, issue, { suspectCommits });
   const started = Date.now();
-  const { result, usage, model } = await callClaude(context, { fetchImpl });
+  const callModel = env.ANTHROPIC_API_KEY ? callClaude : callGemini;
+  const { result, usage, model } = await callModel(context, { fetchImpl });
   logger.info(`[ai] analyzed issue ${issue._id} with ${model} in ${Date.now() - started}ms (${usage ? `${usage.input_tokens}+${usage.output_tokens} tokens` : 'usage n/a'})`);
 
   const saved = await store.saveAiAnalysis({
@@ -193,4 +232,4 @@ async function analyzeIssue({ project, issue, refresh = false, fetchImpl, github
   return { ...saved, cached: false };
 }
 
-module.exports = { analyzeIssue, buildContext, callClaude, normalizeResult, isConfigured, AiError, TOOL };
+module.exports = { analyzeIssue, buildContext, callClaude, callGemini, normalizeResult, isConfigured, AiError, TOOL };

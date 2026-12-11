@@ -81,11 +81,14 @@ const env = {
   STORAGE:              process.env.STORAGE || 'mongo',
 
   // ── AI root-cause assistant (Phase 6) ────────────────────────────
-  // Feature is OFF unless ANTHROPIC_API_KEY is set. Never commit the key.
+  // Feature is OFF unless ANTHROPIC_API_KEY or GEMINI_API_KEY is set. Never commit keys.
   ANTHROPIC_API_KEY:   process.env.ANTHROPIC_API_KEY || '',
   ANTHROPIC_MODEL:     process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
   ANTHROPIC_VERSION:   process.env.ANTHROPIC_VERSION || '2023-06-01',
   ANTHROPIC_API_URL:   (process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com').replace(/\/$/, ''),
+  GEMINI_API_KEY:      process.env.GEMINI_API_KEY || '',
+  GEMINI_MODEL:        process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  GEMINI_API_URL:      (process.env.GEMINI_API_URL || 'https://generativelanguage.googleapis.com').replace(/\/$/, ''),
   AI_RATE_LIMIT_PER_HOUR: int('AI_RATE_LIMIT_PER_HOUR', 20), // per project
   GITHUB_TOKEN:        process.env.GITHUB_TOKEN || '',      // optional: suspect commits
 
