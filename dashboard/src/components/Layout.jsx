@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../api';
 import {
   LayoutDashboard, Search, Bell, LogOut, ChevronsUpDown, Check, Plus,
-  Radio, FolderKanban, BookOpen, Menu, X, Activity, Bug, Rocket,
+  Radio, FolderKanban, BookOpen, Menu, X, Activity, Bug, Rocket, FlaskConical,
 } from 'lucide-react';
 import Logo from './Logo';
 
@@ -12,6 +12,7 @@ const NAV = [
   { to: '/overview',  icon: LayoutDashboard, label: 'Overview'     },
   { to: '/issues',    icon: Bug,             label: 'Issues'       },
   { to: '/releases',  icon: Rocket,          label: 'Releases'     },
+  { to: '/bug-lab',   icon: FlaskConical,    label: 'Bug Lab'      },
   { to: '/logs',      icon: Search,          label: 'Log Explorer' },
   { to: '/live',      icon: Radio,           label: 'Live Feed', live: true },
   { to: '/alerts',    icon: Bell,            label: 'Alerts'       },

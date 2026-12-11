@@ -1,6 +1,7 @@
 'use strict';
 
 const Project = require('../models/Project');
+const env = require('../config/env');
 const { getStore } = require('../storage');
 
 /**
@@ -43,7 +44,10 @@ async function publicKeyMiddleware(req, res, next) {
     if (!project) return res.status(401).json({ success: false, error: 'Invalid DSN (unknown project or public key)' });
 
     const origin = req.get('Origin');
-    if (!Project.isOriginAllowed(project.allowedOrigins, origin)) {
+    // TraceNest's own dashboard (its Bug Lab demo page) may always send to the
+    // signed-in owner's projects; every other site must be in allowedOrigins.
+    const isOwnDashboard = origin && env.CORS_ORIGINS.includes(String(origin).replace(/\/$/, ''));
+    if (!isOwnDashboard && !Project.isOriginAllowed(project.allowedOrigins, origin)) {
       return res.status(403).json({ success: false, error: `Origin ${origin} is not allowed for this project` });
     }
     req.project = project;

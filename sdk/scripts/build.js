@@ -34,6 +34,11 @@ async function main() {
   const gz = zlib.gzipSync(min, { level: 9 }).length;
   console.log(`tracenest.min.js: ${(min.length / 1024).toFixed(1)} KB minified, ${(gz / 1024).toFixed(2)} KB gzipped (limit 10 KB)`);
 
+  // The dashboard's Bug Lab page (dashboard/public/bug-lab.html) serves its own
+  // copy, so a live demo needs nothing installed and no CDN.
+  const dashPublic = path.join(root, '..', 'dashboard', 'public');
+  if (fs.existsSync(dashPublic)) fs.copyFileSync(out('tracenest.min.js'), path.join(dashPublic, 'tracenest.min.js'));
+
   if (process.argv.includes('--check-size') && gz > LIMIT_BYTES) {
     console.error('Bundle is over the 10 KB gzip budget.');
     process.exit(1);

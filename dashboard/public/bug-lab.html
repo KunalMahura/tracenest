@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bug Lab · TraceNest live demo</title>
+  <link rel="icon" href="/favicon.svg" />
+  <style>
+    :root { --ink: #1c1917; --cream: #f5efe4; --card: #fffaf1; --red: #e73213; --teal: #0f766e; --muted: #6b6259; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--cream); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 900px; margin: 0 auto; padding: 32px 20px 60px; }
+    h1 { font-family: Georgia, serif; font-size: 44px; margin: 0 0 4px; letter-spacing: -0.5px; }
+    .lead { color: var(--muted); margin: 0 0 20px; }
+    .status { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; margin-bottom: 18px; }
+    .pill { background: var(--card); border: 1px solid #0002; border-radius: 999px; padding: 4px 10px; font-family: ui-monospace, monospace; }
+    .pill.ok { border-color: #0f766e66; color: var(--teal); }
+    .pill.bad { border-color: #e7321366; color: var(--red); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+    .bug { background: var(--card); border: 1px solid #0002; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; }
+    .bug h3 { margin: 0 0 4px; font-size: 15px; }
+    .bug p { margin: 0 0 12px; font-size: 13px; color: var(--muted); flex: 1; }
+    .bug .what { font-size: 11px; color: var(--teal); margin: -6px 0 12px; font-family: ui-monospace, monospace; }
+    button { cursor: pointer; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--red); background: var(--red); color: #fff; font-weight: 600; font-size: 13px; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    #log { margin-top: 20px; font: 12px/1.6 ui-monospace, monospace; background: var(--ink); color: #f5efe4; padding: 14px; border-radius: 10px; min-height: 120px; white-space: pre-wrap; }
+    .warn { background: #fff4e5; border: 1px solid #f5a623; padding: 12px; border-radius: 10px; font-size: 13px; margin-bottom: 16px; }
+    .next { margin-top: 18px; font-size: 13px; color: var(--muted); }
+    a { color: var(--teal); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Bug Lab</h1>
+    <p class="lead">A pretend shop page with real bugs. Each button causes one; the TraceNest SDK on this page catches it and sends it to your project. Open <b>Issues</b> in the other tab to watch them arrive.</p>
+    <div id="nodsn" class="warn" hidden>Open this page from the dashboard (<b>Bug Lab</b> in the sidebar) so it knows which project to report to.</div>
+    <div class="status"><span id="s-sdk" class="pill">SDK: loading…</span><span id="s-project" class="pill">project: –</span><span id="s-release" class="pill">release: –</span></div>
+
+    <div class="grid">
+      <div class="bug"><h3>1. JavaScript crash</h3><p>A click handler reads a property of <code>undefined</code>.</p><div class="what">window.onerror → crashed session</div><button data-bug="js">Throw TypeError</button></div>
+      <div class="bug"><h3>2. Failed checkout (backend)</h3><p>Calls the demo API, which logs a payment timeout and answers 502.</p><div class="what">fetch hook + traceparent → related backend logs</div><button data-bug="api">Pay ₹499</button></div>
+      <div class="bug"><h3>3. Unhandled promise rejection</h3><p>An async coupon check fails and nobody catches it.</p><div class="what">unhandledrejection</div><button data-bug="rejection">Apply coupon</button></div>
+      <div class="bug"><h3>4. Request timeout</h3><p>A slow endpoint is aborted after 1 second.</p><div class="what">fetch AbortError</div><button data-bug="timeout">Load report</button></div>
+      <div class="bug"><h3>5. console.error</h3><p>The app logs a handled problem.</p><div class="what">console.error capture</div><button data-bug="console">Log error</button></div>
+      <div class="bug"><h3>6. Same bug, new data</h3><p>Throws "Order N not found" with a random N, three times. All three are grouped into ONE issue.</p><div class="what">fingerprinting (numbers normalized)</div><button data-bug="group">Throw ×3</button></div>
+    </div>
+
+    <div id="log">Ready.</div>
+    <p class="next">What to show next: <b>Issues</b> (grouped bugs, stack trace, breadcrumbs) · the "HTTP 502" issue's <b>Related backend logs</b> · <b>Releases</b> (crash-free sessions) · <b>Alerts</b> → Delivery log (the "New issue" email) · <b>Analyze with AI</b> on an issue.</p>
+  </main>
+
+  <script src="/tracenest.min.js"></script>
+  <script src="/bug-lab.js"></script>
+</body>
+</html>

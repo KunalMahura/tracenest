@@ -23,6 +23,7 @@ const monitorsRoutes  = require('./routes/monitors.routes');
 const issuesRoutes    = require('./routes/issues.routes');
 const sourcemapRoutes = require('./routes/sourcemaps.routes');
 const releasesRoutes  = require('./routes/releases.routes');
+const demoRoutes      = require('./routes/demo.routes');
 
 const { version } = require('../package.json');
 
@@ -58,7 +59,8 @@ if (env.isProd && env.CORS_ORIGINS.length === 0) {
 const dashboardCors = cors({
   origin: env.isProd ? env.CORS_ORIGINS : true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  // traceparent: the Bug Lab page sends the browser's W3C trace id to /api/demo
+  allowedHeaders: ['Content-Type', 'Authorization', 'traceparent'],
   maxAge: 600,
 });
 
@@ -134,6 +136,7 @@ app.use('/api/alerts',    alertsRoutes);
 app.use('/api/sse',       sseRoutes);
 app.use('/api/monitors',  monitorsRoutes);
 app.use('/api/sourcemaps', sourcemapRoutes);
+app.use('/api/demo',      demoRoutes); // Bug Lab demo backend
 
 // ── 404 catch-all ──────────────────────────────────────────────────
 app.use((req, res) => {
