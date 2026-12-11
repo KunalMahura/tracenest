@@ -28,6 +28,7 @@ const { processEventJob }          = require('./services/eventProcessor');
 
 const server = http.createServer(app);
 let subscriber = null;
+let embeddedWorker = null; // set when RUN_WORKER_IN_API=true
 
 async function start() {
   try {
@@ -43,6 +44,14 @@ async function start() {
       getEventQueue().process(processEventJob, { concurrency: 2 });
       require('./services/issueAlert.service').registerIssueAlertListener();
       logger.warn('EVENT_QUEUE=memory — error events are processed in the API process');
+    }
+
+    // Free hosting plans without background workers (e.g. Render free):
+    // run the log/event worker, alerts, uptime monitors and priority
+    // recompute inside this process. On Railway/Docker keep it separate.
+    if (env.RUN_WORKER_IN_API) {
+      embeddedWorker = await require('./workers/logWorker').startWorker({ embedded: true });
+      logger.info('RUN_WORKER_IN_API=true — worker running inside the API process');
     }
 
     server.listen(env.PORT, () => {
@@ -73,6 +82,7 @@ function shutdown(signal) {
   // Stop accepting new connections; finish in-flight requests
   server.close(async () => {
     logger.info('HTTP server closed');
+    if (embeddedWorker) await embeddedWorker.stop().catch(() => {});
     await Promise.allSettled([
       subscriber?.quit(),
       getRedis().quit(),

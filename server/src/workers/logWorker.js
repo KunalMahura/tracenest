@@ -140,13 +140,21 @@ async function runDueMonitors() {
 /**
  * Starts the worker.
  * Connects to MongoDB, wires up the alert listener, then starts consuming jobs.
+ *
+ * @param {{ embedded?: boolean }} [opts]
+ *   embedded: true → running INSIDE the API process (RUN_WORKER_IN_API=true,
+ *   for hosts whose free plan has no background workers, e.g. Render).
+ *   Then events are already on the API's local event bus (no Redis bridge,
+ *   which would deliver every live-feed update twice) and the API owns the
+ *   process signals; the API calls the returned stop() on shutdown.
+ * @returns {Promise<{ stop: () => Promise<void> }>}
  */
-async function startWorker() {
-  logger.info('Starting log worker...');
+async function startWorker({ embedded = false } = {}) {
+  logger.info(`Starting log worker${embedded ? ' (embedded in the API process)' : ''}...`);
   await verifyDependencies();
 
   // Forward saved-batch and alert events to the API process (SSE live feed)
-  publishEventsToRedis(getRedis());
+  if (!embedded) publishEventsToRedis(getRedis());
 
   // Wire up alert evaluation — runs after every saved batch
   appEvents.on(EVENTS.LOG_BATCH_SAVED, async ({ projectId }) => {
@@ -205,29 +213,44 @@ async function startWorker() {
   const monitorInterval = setInterval(runDueMonitors, MONITOR_TICK_MS);
   logger.info(`Uptime monitor scheduler ready (every ${MONITOR_TICK_MS / 1000}s, up to ${MONITOR_BATCH_LIMIT} per tick)`);
 
-  // Graceful shutdown — wait for in-progress jobs to finish
-  const gracefulShutdown = async (signal) => {
-    logger.info(`[worker] ${signal} received — closing worker gracefully...`);
+  // Stops timers and queue consumers, waiting for in-progress jobs to finish
+  const stop = async () => {
     clearInterval(monitorInterval);
     clearInterval(priorityInterval);
     clearInterval(heartbeatInterval);
     await worker.close();
-    await eventQueue.close();
-    await Promise.allSettled([getRedis().quit(), mongoose.connection.close()]);
-    logger.info('[worker] Worker closed');
-    process.exit(0);
+    if (eventQueue.kind === 'bullmq') await eventQueue.close();
   };
 
-  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-  process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
+  if (!embedded) {
+    // Graceful shutdown — wait for in-progress jobs to finish
+    const gracefulShutdown = async (signal) => {
+      logger.info(`[worker] ${signal} received — closing worker gracefully...`);
+      await stop();
+      await Promise.allSettled([getRedis().quit(), mongoose.connection.close()]);
+      logger.info('[worker] Worker closed');
+      process.exit(0);
+    };
 
-  process.on('unhandledRejection', (reason) => {
-    logger.error('[worker] Unhandled rejection:', reason);
+    process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+    process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
+
+    process.on('unhandledRejection', (reason) => {
+      logger.error('[worker] Unhandled rejection:', reason);
+    });
+  }
+
+  return { stop };
+}
+
+// Run as its own process (`node src/workers/logWorker.js`), but not when the
+// API requires this file to embed the worker (RUN_WORKER_IN_API=true).
+if (require.main === module) {
+  startWorker().catch((err) => {
+    logger.error(`FATAL: ${err.message}`);
+    logger.error('TraceNest worker is exiting because a required dependency is unavailable.');
+    process.exit(1);
   });
 }
 
-startWorker().catch((err) => {
-  logger.error(`FATAL: ${err.message}`);
-  logger.error('TraceNest worker is exiting because a required dependency is unavailable.');
-  process.exit(1);
-});
+module.exports = { startWorker };

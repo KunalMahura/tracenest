@@ -89,6 +89,10 @@ const env = {
   AI_RATE_LIMIT_PER_HOUR: int('AI_RATE_LIMIT_PER_HOUR', 20), // per project
   GITHUB_TOKEN:        process.env.GITHUB_TOKEN || '',      // optional: suspect commits
 
+  // Run the background worker inside the API process (one service instead
+  // of two). For free plans without background workers, e.g. Render free.
+  RUN_WORKER_IN_API: process.env.RUN_WORKER_IN_API === 'true',
+
   // ── Misc ─────────────────────────────────────────────────────────
   STARTUP_TIMEOUT_MS: int('STARTUP_TIMEOUT_MS', 15000),
   ALERT_WEBHOOK_URL:  process.env.ALERT_WEBHOOK_URL || '',

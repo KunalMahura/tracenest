@@ -1,0 +1,55 @@
+# Render Blueprint for the TraceNest API (free plan).
+#
+# Render → New → Blueprint → pick this repo. It creates:
+#   tracenest-api    Docker web service (server/Dockerfile, "prod" stage)
+#   tracenest-redis  Key Value (Redis-compatible) for queues, dedupe, counters
+#
+# Free-plan notes:
+#   - Free plans have no background workers, so RUN_WORKER_IN_API=true runs
+#     the worker (logs, error events, alerts, uptime checks) inside the API.
+#   - Free web services sleep after ~15 min without traffic; the first
+#     request then takes ~50 s. Open /health a minute before a demo.
+#   - MongoDB stays on MongoDB Atlas (free M0); paste its URI when asked.
+services:
+  - type: web
+    name: tracenest-api
+    runtime: docker
+    plan: free
+    rootDir: server
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: RUN_WORKER_IN_API
+        value: "true"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tracenest-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGO_URI            # MongoDB Atlas connection string
+        sync: false
+      - key: DASHBOARD_URL        # https://<your-app>.vercel.app
+        sync: false
+      - key: PUBLIC_API_URL       # https://tracenest-api.onrender.com (shown in DSNs)
+        sync: false
+      - key: SMTP_URL             # optional: real alert emails
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: ANTHROPIC_API_KEY    # optional: AI root-cause analysis (paid)
+        sync: false
+
+  - type: keyvalue
+    name: tracenest-redis
+    plan: free
+    # BullMQ needs keys never to be evicted
+    maxmemoryPolicy: noeviction
+    ipAllowList: []   # reachable only from your Render services
